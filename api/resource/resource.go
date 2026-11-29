@@ -50,6 +50,7 @@ var BuildAnnotations = []string{
 	kioutil.LegacyIdAnnotation,
 
 	konfig.HelmGeneratedAnnotation,
+	konfig.HelmRenderedNamespaceAnnotation,
 }
 
 func (r *Resource) ResetRNode(incoming *Resource) {

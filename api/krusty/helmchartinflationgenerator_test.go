@@ -1179,6 +1179,54 @@ metadata:
 `)
 }
 
+func TestHelmChartDifferentNamespacesMissingResourceNamespace(t *testing.T) {
+	th := kusttest_test.MakeEnhancedHarnessWithTmpRoot(t)
+	defer th.Reset()
+	if err := th.ErrIfNoHelm(); err != nil {
+		t.Skip("skipping: " + err.Error())
+	}
+
+	chartDir := filepath.Join(th.GetRoot(), "charts", "service")
+	require.NoError(t, th.GetFSys().MkdirAll(filepath.Join(chartDir, "templates")))
+	th.WriteF(filepath.Join(chartDir, "Chart.yaml"), `
+apiVersion: v2
+name: service
+type: application
+version: 1.0.0
+`)
+	th.WriteF(filepath.Join(chartDir, "values.yaml"), ``)
+	th.WriteF(filepath.Join(chartDir, "templates", "service.yaml"), `
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-service
+  annotations:
+    release-namespace: {{ .Release.Namespace }}
+`)
+
+	th.WriteK(th.GetRoot(), `
+helmGlobals:
+  chartHome: ./charts
+namespace: transformer-ns
+helmCharts:
+  - name: service
+    releaseName: service
+    namespace: helm-ns
+`)
+
+	m := th.Run(th.GetRoot(), th.MakeOptionsPluginsEnabled())
+	// helmCharts.namespace is only the release namespace; the chart renders no
+	// namespace, so the kustomization namespace applies like on other resources.
+	th.AssertActualEqualsExpected(m, `apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    release-namespace: helm-ns
+  name: test-service
+  namespace: transformer-ns
+`)
+}
+
 func TestHelmChartSameNamespace(t *testing.T) {
 	th := kusttest_test.MakeEnhancedHarnessWithTmpRoot(t)
 	defer th.Reset()
@@ -1294,6 +1342,382 @@ metadata:
     helm-namespace: production
   name: mid-test-service
   namespace: production
+`)
+}
+
+// The namespace transformer must not drop the name-suffix hash from generated
+// ConfigMap/Secret references in Helm-generated workloads (issue #6077).
+func TestHelmChartConfigMapSecretNameReferencesPreserved(t *testing.T) {
+	th := kusttest_test.MakeEnhancedHarnessWithTmpRoot(t)
+	defer th.Reset()
+	if err := th.ErrIfNoHelm(); err != nil {
+		t.Skip("skipping: " + err.Error())
+	}
+
+	chartDir := filepath.Join(th.GetRoot(), "charts", "app")
+	require.NoError(t, th.GetFSys().MkdirAll(filepath.Join(chartDir, "templates")))
+	th.WriteF(filepath.Join(chartDir, "Chart.yaml"), `
+apiVersion: v2
+name: app
+type: application
+version: 1.0.0
+`)
+	th.WriteF(filepath.Join(chartDir, "values.yaml"), ``)
+	th.WriteF(filepath.Join(chartDir, "templates", "deployment.yaml"), `
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-deployment
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}
+    spec:
+      containers:
+        - name: app
+          image: nginx
+          volumeMounts:
+            - name: config
+              mountPath: /etc/config
+            - name: secret
+              mountPath: /etc/secret
+      volumes:
+        - name: config
+          configMap:
+            name: test-config
+        - name: secret
+          secret:
+            secretName: test-secret
+`)
+
+	th.WriteK(th.GetRoot(), `
+helmGlobals:
+  chartHome: ./charts
+namespace: cluster
+helmCharts:
+  - name: app
+    releaseName: test
+configMapGenerator:
+  - name: test-config
+    literals:
+      - config=foo
+secretGenerator:
+  - name: test-secret
+    literals:
+      - secret=foo
+`)
+
+	m := th.Run(th.GetRoot(), th.MakeOptionsPluginsEnabled())
+	th.AssertActualEqualsExpected(m, `apiVersion: v1
+data:
+  config: foo
+kind: ConfigMap
+metadata:
+  name: test-config-g46hh6k8tf
+  namespace: cluster
+---
+apiVersion: v1
+data:
+  secret: Zm9v
+kind: Secret
+metadata:
+  name: test-secret-gh24bh7t8g
+  namespace: cluster
+type: Opaque
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: test-deployment
+  namespace: cluster
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: test
+  template:
+    metadata:
+      labels:
+        app: test
+    spec:
+      containers:
+      - image: nginx
+        name: app
+        volumeMounts:
+        - mountPath: /etc/config
+          name: config
+        - mountPath: /etc/secret
+          name: secret
+      volumes:
+      - configMap:
+          name: test-config-g46hh6k8tf
+        name: config
+      - name: secret
+        secret:
+          secretName: test-secret-gh24bh7t8g
+`)
+}
+
+// helmCharts[].namespace only sets the Helm release namespace. Without a
+// kustomization namespace no namespace is added to the rendered resources, like
+// in `helm template`, so the reference to the generated ConfigMap keeps its hash.
+func TestHelmChartNamespaceWithoutKustomizationNamespace(t *testing.T) {
+	th := kusttest_test.MakeEnhancedHarnessWithTmpRoot(t)
+	defer th.Reset()
+	if err := th.ErrIfNoHelm(); err != nil {
+		t.Skip("skipping: " + err.Error())
+	}
+
+	writeHelmChartReferencingConfigMap(t, th, filepath.Join(th.GetRoot(), "charts", "app"))
+
+	// Note: no namespace transformer, only helmCharts[].namespace.
+	th.WriteK(th.GetRoot(), `
+helmGlobals:
+  chartHome: ./charts
+helmCharts:
+  - name: app
+    releaseName: app
+    namespace: helm-ns
+configMapGenerator:
+  - name: app-config
+    literals:
+      - k=v
+`)
+
+	m := th.Run(th.GetRoot(), th.MakeOptionsPluginsEnabled())
+	th.AssertActualEqualsExpected(m, `apiVersion: v1
+data:
+  k: v
+kind: ConfigMap
+metadata:
+  name: app-config-bdg947hgcc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: app-service
+  namespace: helm-ns
+spec:
+  ports:
+  - port: 80
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app-deployment
+spec:
+  selector:
+    matchLabels:
+      app: app
+  template:
+    metadata:
+      labels:
+        app: app
+    spec:
+      containers:
+      - envFrom:
+        - configMapRef:
+            name: app-config-bdg947hgcc
+        image: nginx
+        name: app
+`)
+}
+
+// An overlay namespace applies to the resources of a base chart that render no
+// namespace, even if the base sets helmCharts[].namespace, so they stay in the
+// namespace of the ConfigMap generated by the overlay.
+func TestHelmChartOverlayNamespaceOverChartNamespace(t *testing.T) {
+	th := kusttest_test.MakeEnhancedHarnessWithTmpRoot(t)
+	defer th.Reset()
+	if err := th.ErrIfNoHelm(); err != nil {
+		t.Skip("skipping: " + err.Error())
+	}
+
+	baseDir := th.MkDir("base")
+	writeHelmChartReferencingConfigMap(t, th, filepath.Join(baseDir, "charts", "app"))
+	th.WriteK(baseDir, `
+helmGlobals:
+  chartHome: ./charts
+helmCharts:
+  - name: app
+    releaseName: app
+    namespace: base-ns
+`)
+
+	overlayDir := th.MkDir("overlay")
+	th.WriteK(overlayDir, `
+namespace: overlay-ns
+resources:
+  - ../base
+configMapGenerator:
+  - name: app-config
+    literals:
+      - k=v
+`)
+
+	m := th.Run(overlayDir, th.MakeOptionsPluginsEnabled())
+	th.AssertActualEqualsExpected(m, `apiVersion: v1
+kind: Service
+metadata:
+  name: app-service
+  namespace: base-ns
+spec:
+  ports:
+  - port: 80
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app-deployment
+  namespace: overlay-ns
+spec:
+  selector:
+    matchLabels:
+      app: app
+  template:
+    metadata:
+      labels:
+        app: app
+    spec:
+      containers:
+      - envFrom:
+        - configMapRef:
+            name: app-config-bdg947hgcc
+        image: nginx
+        name: app
+---
+apiVersion: v1
+data:
+  k: v
+kind: ConfigMap
+metadata:
+  name: app-config-bdg947hgcc
+  namespace: overlay-ns
+`)
+}
+
+// An overlay namespace still moves the resources of a base chart that render no
+// namespace after the base namespace was set on them, together with the
+// ConfigMap generated by the base. The namespace rendered by the chart stays.
+func TestHelmChartOverlayNamespaceOverBaseNamespace(t *testing.T) {
+	th := kusttest_test.MakeEnhancedHarnessWithTmpRoot(t)
+	defer th.Reset()
+	if err := th.ErrIfNoHelm(); err != nil {
+		t.Skip("skipping: " + err.Error())
+	}
+
+	baseDir := th.MkDir("base")
+	writeHelmChartReferencingConfigMap(t, th, filepath.Join(baseDir, "charts", "app"))
+	th.WriteK(baseDir, `
+helmGlobals:
+  chartHome: ./charts
+namespace: base-ns
+helmCharts:
+  - name: app
+    releaseName: app
+configMapGenerator:
+  - name: app-config
+    literals:
+      - k=v
+`)
+
+	overlayDir := th.MkDir("overlay")
+	th.WriteK(overlayDir, `
+namespace: overlay-ns
+resources:
+  - ../base
+`)
+
+	m := th.Run(overlayDir, th.MakeOptionsPluginsEnabled())
+	th.AssertActualEqualsExpected(m, `apiVersion: v1
+data:
+  k: v
+kind: ConfigMap
+metadata:
+  name: app-config-bdg947hgcc
+  namespace: overlay-ns
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: app-service
+  namespace: base-ns
+spec:
+  ports:
+  - port: 80
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app-deployment
+  namespace: overlay-ns
+spec:
+  selector:
+    matchLabels:
+      app: app
+  template:
+    metadata:
+      labels:
+        app: app
+    spec:
+      containers:
+      - envFrom:
+        - configMapRef:
+            name: app-config-bdg947hgcc
+        image: nginx
+        name: app
+`)
+}
+
+// writeHelmChartReferencingConfigMap writes the chart "app" to chartDir. Its
+// Deployment renders no namespace and refers to the ConfigMap "app-config",
+// which is not part of the chart; its Service renders the release namespace.
+func writeHelmChartReferencingConfigMap(t *testing.T, th *kusttest_test.HarnessEnhanced, chartDir string) {
+	t.Helper()
+
+	require.NoError(t, th.GetFSys().MkdirAll(filepath.Join(chartDir, "templates")))
+	th.WriteF(filepath.Join(chartDir, "Chart.yaml"), `
+apiVersion: v2
+name: app
+type: application
+version: 1.0.0
+`)
+	th.WriteF(filepath.Join(chartDir, "values.yaml"), ``)
+	th.WriteF(filepath.Join(chartDir, "templates", "deployment.yaml"), `
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-deployment
+spec:
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}
+    spec:
+      containers:
+        - name: app
+          image: nginx
+          envFrom:
+            - configMapRef:
+                name: app-config
+`)
+	th.WriteF(filepath.Join(chartDir, "templates", "service.yaml"), `
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-service
+  namespace: {{ .Release.Namespace }}
+spec:
+  ports:
+    - port: 80
 `)
 }
 

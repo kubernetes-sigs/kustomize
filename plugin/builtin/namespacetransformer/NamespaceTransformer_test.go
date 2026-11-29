@@ -768,7 +768,7 @@ subjects:
 		})
 }
 
-func TestNamespaceTransformer_SkipHelmOrigin(t *testing.T) {
+func TestNamespaceTransformer_HelmOriginPreservesExistingNamespace(t *testing.T) {
 	th := kusttest_test.MakeEnhancedHarness(t).
 		PrepBuiltin("NamespaceTransformer")
 	defer th.Reset()
@@ -779,6 +779,43 @@ kind: Service
 metadata:
   name: svc
   namespace: helm-ns
+  annotations:
+    this-should-be-keept: "true"
+`))
+	require.NoError(t, err)
+	r := rm.Resources()[0]
+	require.NoError(t, r.RNode.PipeE(kyaml.SetAnnotation(konfig.HelmGeneratedAnnotation, "true")))
+	require.NoError(t, r.RNode.PipeE(kyaml.SetAnnotation(konfig.HelmRenderedNamespaceAnnotation, "true")))
+
+	rm, err = th.RunTransformerFromResMap(`
+apiVersion: builtin
+kind: NamespaceTransformer
+metadata:
+  name: notImportantHere
+  namespace: test
+`+defaultFieldSpecs, rm)
+	require.NoError(t, err)
+	require.NoError(t, rm.RemoveOriginAnnotations())
+	th.AssertActualEqualsExpectedNoIdAnnotations(rm, `apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    this-should-be-keept: "true"
+  name: svc
+  namespace: helm-ns
+`)
+}
+
+func TestNamespaceTransformer_HelmOriginSetsMissingNamespace(t *testing.T) {
+	th := kusttest_test.MakeEnhancedHarness(t).
+		PrepBuiltin("NamespaceTransformer")
+	defer th.Reset()
+
+	rmF := resmap.NewFactory(provider.NewDefaultDepProvider().GetResourceFactory())
+	rm, err := rmF.NewResMapFromBytes([]byte(`apiVersion: v1
+kind: Service
+metadata:
+  name: svc
   annotations:
     this-should-be-keept: "true"
 `))
@@ -801,6 +838,167 @@ metadata:
   annotations:
     this-should-be-keept: "true"
   name: svc
-  namespace: helm-ns
+  namespace: test
+`)
+}
+
+func TestNamespaceTransformer_HelmOriginOverridesNamespaceNotRenderedByChart(t *testing.T) {
+	th := kusttest_test.MakeEnhancedHarness(t).
+		PrepBuiltin("NamespaceTransformer")
+	defer th.Reset()
+
+	rmF := resmap.NewFactory(provider.NewDefaultDepProvider().GetResourceFactory())
+	rm, err := rmF.NewResMapFromBytes([]byte(`apiVersion: v1
+kind: Service
+metadata:
+  name: svc
+  namespace: base-ns
+  annotations:
+    this-should-be-keept: "true"
+`))
+	require.NoError(t, err)
+	r := rm.Resources()[0]
+	// The chart rendered no namespace; base-ns was set later, e.g. by the
+	// namespace of a base kustomization, so an overlay may still change it.
+	require.NoError(t, r.RNode.PipeE(kyaml.SetAnnotation(konfig.HelmGeneratedAnnotation, "true")))
+
+	rm, err = th.RunTransformerFromResMap(`
+apiVersion: builtin
+kind: NamespaceTransformer
+metadata:
+  name: notImportantHere
+  namespace: test
+`+defaultFieldSpecs, rm)
+	require.NoError(t, err)
+	require.NoError(t, rm.RemoveOriginAnnotations())
+	th.AssertActualEqualsExpectedNoIdAnnotations(rm, `apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    this-should-be-keept: "true"
+  name: svc
+  namespace: test
+`)
+}
+
+func TestNamespaceTransformer_HelmOriginDoesNotSetRoleBindingSubjects(t *testing.T) {
+	th := kusttest_test.MakeEnhancedHarness(t).
+		PrepBuiltin("NamespaceTransformer")
+	defer th.Reset()
+
+	rmF := resmap.NewFactory(provider.NewDefaultDepProvider().GetResourceFactory())
+	rm, err := rmF.NewResMapFromBytes([]byte(`apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rb
+subjects:
+- kind: ServiceAccount
+  name: default
+- kind: ServiceAccount
+  name: default
+  namespace: helm-owned-ns
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: role
+`))
+	require.NoError(t, err)
+	r := rm.Resources()[0]
+	require.NoError(t, r.RNode.PipeE(kyaml.SetAnnotation(konfig.HelmGeneratedAnnotation, "true")))
+
+	rm, err = th.RunTransformerFromResMap(`
+apiVersion: builtin
+kind: NamespaceTransformer
+metadata:
+  name: notImportantHere
+  namespace: test
+`+defaultFieldSpecs, rm)
+	require.NoError(t, err)
+	require.NoError(t, rm.RemoveOriginAnnotations())
+	// metadata.namespace is filled, but subject namespaces are left untouched
+	// because Helm charts own their (cluster)role binding subjects.
+	th.AssertActualEqualsExpectedNoIdAnnotations(rm, `apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rb
+  namespace: test
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: role
+subjects:
+- kind: ServiceAccount
+  name: default
+- kind: ServiceAccount
+  name: default
+  namespace: helm-owned-ns
+`)
+}
+
+func TestNamespaceTransformer_HelmOriginIgnoresFieldSpecs(t *testing.T) {
+	th := kusttest_test.MakeEnhancedHarness(t).
+		PrepBuiltin("NamespaceTransformer")
+	defer th.Reset()
+
+	rmF := resmap.NewFactory(provider.NewDefaultDepProvider().GetResourceFactory())
+	rm, err := rmF.NewResMapFromBytes([]byte(`apiVersion: apiregistration.k8s.io/v1
+kind: APIService
+metadata:
+  name: v1.helm.example.com
+spec:
+  group: helm.example.com
+  service:
+    name: helm-svc
+  version: v1
+---
+apiVersion: apiregistration.k8s.io/v1
+kind: APIService
+metadata:
+  name: v1.plain.example.com
+spec:
+  group: plain.example.com
+  service:
+    name: plain-svc
+  version: v1
+`))
+	require.NoError(t, err)
+	r := rm.Resources()[0]
+	require.NoError(t, r.RNode.PipeE(kyaml.SetAnnotation(konfig.HelmGeneratedAnnotation, "true")))
+
+	rm, err = th.RunTransformerFromResMap(`
+apiVersion: builtin
+kind: NamespaceTransformer
+metadata:
+  name: notImportantHere
+  namespace: test
+`+defaultFieldSpecs+`- path: spec/service/namespace
+  group: apiregistration.k8s.io
+  kind: APIService
+  create: true
+`, rm)
+	require.NoError(t, err)
+	require.NoError(t, rm.RemoveOriginAnnotations())
+	// Field specs only apply to the resource that is not Helm-generated; Helm
+	// charts own every namespace reference outside of metadata.namespace.
+	th.AssertActualEqualsExpectedNoIdAnnotations(rm, `apiVersion: apiregistration.k8s.io/v1
+kind: APIService
+metadata:
+  name: v1.helm.example.com
+spec:
+  group: helm.example.com
+  service:
+    name: helm-svc
+  version: v1
+---
+apiVersion: apiregistration.k8s.io/v1
+kind: APIService
+metadata:
+  name: v1.plain.example.com
+spec:
+  group: plain.example.com
+  service:
+    name: plain-svc
+    namespace: test
+  version: v1
 `)
 }

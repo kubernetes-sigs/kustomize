@@ -57,15 +57,27 @@ func (p *plugin) Transform(m resmap.ResMap) error {
 			// Don't mutate empty objects?
 			continue
 		}
-		if annotations := r.GetAnnotations(konfig.HelmGeneratedAnnotation); annotations[konfig.HelmGeneratedAnnotation] == "true" {
-			// Don't apply namespace on Helm generated manifest. Helm should take care of it.
-			continue
+		setRoleBindingSubjects := p.SetRoleBindingSubjects
+		fieldSpecs := p.FieldSpecs
+		annotations := r.GetAnnotations(
+			konfig.HelmGeneratedAnnotation, konfig.HelmRenderedNamespaceAnnotation)
+		if annotations[konfig.HelmGeneratedAnnotation] == "true" {
+			if annotations[konfig.HelmRenderedNamespaceAnnotation] == "true" {
+				// Preserve the namespace rendered by the chart.
+				continue
+			}
+			// The chart rendered no namespace, so metadata.namespace is set like on
+			// any other resource. Helm charts own every other namespace reference,
+			// such as (cluster)role binding subjects or the fields matched by field
+			// specs, so don't touch them.
+			setRoleBindingSubjects = namespace.NoSubjects
+			fieldSpecs = nil
 		}
 		r.StorePreviousId()
 		if err := r.ApplyFilter(namespace.Filter{
 			Namespace:              p.Namespace,
-			FsSlice:                p.FieldSpecs,
-			SetRoleBindingSubjects: p.SetRoleBindingSubjects,
+			FsSlice:                fieldSpecs,
+			SetRoleBindingSubjects: setRoleBindingSubjects,
 			UnsetOnly:              p.UnsetOnly,
 		}); err != nil {
 			return err
