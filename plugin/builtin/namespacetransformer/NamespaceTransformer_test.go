@@ -785,6 +785,7 @@ metadata:
 	require.NoError(t, err)
 	r := rm.Resources()[0]
 	require.NoError(t, r.RNode.PipeE(kyaml.SetAnnotation(konfig.HelmGeneratedAnnotation, "true")))
+	require.NoError(t, r.RNode.PipeE(kyaml.SetAnnotation(konfig.HelmRenderedNamespaceAnnotation, "true")))
 
 	rm, err = th.RunTransformerFromResMap(`
 apiVersion: builtin
@@ -841,7 +842,7 @@ metadata:
 `)
 }
 
-func TestNamespaceTransformer_HelmChartNamespaceTakesPriorityForMissingNamespace(t *testing.T) {
+func TestNamespaceTransformer_HelmOriginOverridesNamespaceNotRenderedByChart(t *testing.T) {
 	th := kusttest_test.MakeEnhancedHarness(t).
 		PrepBuiltin("NamespaceTransformer")
 	defer th.Reset()
@@ -851,20 +852,22 @@ func TestNamespaceTransformer_HelmChartNamespaceTakesPriorityForMissingNamespace
 kind: Service
 metadata:
   name: svc
+  namespace: base-ns
   annotations:
     this-should-be-keept: "true"
 `))
 	require.NoError(t, err)
 	r := rm.Resources()[0]
+	// The chart rendered no namespace; base-ns was set later, e.g. by the
+	// namespace of a base kustomization, so an overlay may still change it.
 	require.NoError(t, r.RNode.PipeE(kyaml.SetAnnotation(konfig.HelmGeneratedAnnotation, "true")))
-	require.NoError(t, r.RNode.PipeE(kyaml.SetAnnotation(konfig.HelmChartNamespaceAnnotation, "helm-ns")))
 
 	rm, err = th.RunTransformerFromResMap(`
 apiVersion: builtin
 kind: NamespaceTransformer
 metadata:
   name: notImportantHere
-  namespace: top-level-ns
+  namespace: test
 `+defaultFieldSpecs, rm)
 	require.NoError(t, err)
 	require.NoError(t, rm.RemoveOriginAnnotations())
@@ -874,51 +877,7 @@ metadata:
   annotations:
     this-should-be-keept: "true"
   name: svc
-  namespace: helm-ns
-`)
-}
-
-func TestNamespaceTransformer_HelmChartNamespaceWithoutTopLevelNamespace(t *testing.T) {
-	th := kusttest_test.MakeEnhancedHarness(t).
-		PrepBuiltin("NamespaceTransformer")
-	defer th.Reset()
-
-	rmF := resmap.NewFactory(provider.NewDefaultDepProvider().GetResourceFactory())
-	rm, err := rmF.NewResMapFromBytes([]byte(`apiVersion: v1
-kind: Service
-metadata:
-  name: helm-svc
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: plain-svc
-`))
-	require.NoError(t, err)
-	r := rm.Resources()[0]
-	require.NoError(t, r.RNode.PipeE(kyaml.SetAnnotation(konfig.HelmGeneratedAnnotation, "true")))
-	require.NoError(t, r.RNode.PipeE(kyaml.SetAnnotation(konfig.HelmChartNamespaceAnnotation, "helm-ns")))
-
-	// The transformer itself has no namespace; the Helm-generated resource must
-	// still get its chart namespace while other resources are left untouched.
-	rm, err = th.RunTransformerFromResMap(`
-apiVersion: builtin
-kind: NamespaceTransformer
-metadata:
-  name: notImportantHere
-`+defaultFieldSpecs, rm)
-	require.NoError(t, err)
-	require.NoError(t, rm.RemoveOriginAnnotations())
-	th.AssertActualEqualsExpectedNoIdAnnotations(rm, `apiVersion: v1
-kind: Service
-metadata:
-  name: helm-svc
-  namespace: helm-ns
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: plain-svc
+  namespace: test
 `)
 }
 

@@ -47,9 +47,11 @@ const (
 	// Label key that indicates the resources are validated by a validator
 	ValidatedByLabelKey = "validated-by"
 
-	// Annotation key for marking helm-generated resources to skip namespace transformation
+	// Annotation key for marking helm-generated resources. The namespace
+	// transformer only sets metadata.namespace on them.
 	HelmGeneratedAnnotation = ConfigAnnoDomain + "/helm-generated"
 
-	// Annotation key for preserving the effective Helm chart namespace during build-time transforms.
-	HelmChartNamespaceAnnotation = ConfigAnnoDomain + "/helm-chart-namespace"
+	// Annotation key for marking helm-generated resources whose namespace was
+	// rendered by the chart. The namespace transformer leaves them alone.
+	HelmRenderedNamespaceAnnotation = ConfigAnnoDomain + "/helm-rendered-namespace"
 )

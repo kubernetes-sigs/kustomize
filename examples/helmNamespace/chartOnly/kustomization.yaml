@@ -1,8 +1,9 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
-# No top-level namespace here on purpose: the namespace comes only from
-# helmCharts[].namespace, so no explicit namespace transformer is configured.
+# No top-level namespace here on purpose: helmCharts[].namespace is only the
+# Helm release namespace, so no namespace transformer is configured and no
+# namespace is added to the resources the chart emits without one.
 
 # The chart is shared with the sibling topLevelNamespace example, so building
 # requires --load-restrictor LoadRestrictionsNone to reach above this root.
@@ -13,3 +14,15 @@ helmCharts:
 - name: namespace-fill
   releaseName: test-c
   namespace: helm-only-ns
+
+# Referenced as volumes by the Helm-generated Deployment; their name-suffix
+# hash must survive in its volume references.
+configMapGenerator:
+- name: mounted-config
+  literals:
+  - config=foo
+
+secretGenerator:
+- name: mounted-secret
+  literals:
+  - secret=foo
