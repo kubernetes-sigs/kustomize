@@ -4,11 +4,16 @@
 package krusty_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"sigs.k8s.io/kustomize/api/internal/builtins"
 	"sigs.k8s.io/kustomize/api/krusty"
+	"sigs.k8s.io/kustomize/api/provider"
+	"sigs.k8s.io/kustomize/api/resmap"
 	kusttest_test "sigs.k8s.io/kustomize/api/testutils/kusttest"
+	"sigs.k8s.io/kustomize/api/types"
 )
 
 //nolint:gochecknoglobals
@@ -328,4 +333,34 @@ sortOptions:
 	kustOptions := th.MakeDefaultOptions()
 	err := th.RunWithErr("base", kustOptions)
 	require.ErrorContains(t, err, "unable to load builtin SortOrderTransformer.builtin.[noGrp]")
+}
+
+// A resource's id can change after it was added to a ResMap, so the map
+// handed to the sorter can hold a duplicate id. The sorter must report it and
+// leave the map as it was.
+func TestLegacySortReportsDuplicateId(t *testing.T) {
+	rf := provider.NewDefaultDepProvider().GetResourceFactory()
+	m := resmap.New()
+	for _, name := range []string{"a", "b", "c"} {
+		r, err := rf.FromMap(map[string]interface{}{
+			"apiVersion": "v1",
+			"kind":       "ConfigMap",
+			"metadata":   map[string]interface{}{"name": name},
+		})
+		require.NoError(t, err)
+		require.NoError(t, m.Append(r))
+	}
+	require.NoError(t, m.GetByIndex(2).SetName("a"))
+	before := m.Resources()
+
+	p := &builtins.SortOrderTransformerPlugin{
+		SortOptions: &types.SortOptions{Order: types.LegacySortOrder},
+	}
+	err := p.Transform(m)
+	require.EqualError(t, err,
+		"SortOrderTransformer: Failed to append to resources: "+
+			"may not add resource with an already registered id: "+
+			"ConfigMap.v1.[noGrp]/a.[noNs]")
+	require.True(t, slices.Equal(before, m.Resources()),
+		"the ResMap was changed although sorting failed")
 }

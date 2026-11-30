@@ -237,12 +237,12 @@ func TestAppendAllEmptyListDegenerateReceiver(t *testing.T) {
 	}
 }
 
-// TestNewResMapFromResourceSlice checks that the bulk constructor keeps the order of
+// TestNewFromResources checks that the bulk constructor keeps the order of
 // its input and rejects a duplicate id, including one that differs only by an
 // empty versus "default" namespace.
-func TestNewResMapFromResourceSlice(t *testing.T) {
+func TestNewFromResources(t *testing.T) {
 	list := mkConfigMaps(t, 0, 10)
-	m, err := newResMapFromResourceSlice(list)
+	m, err := NewFromResources(list)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -251,7 +251,7 @@ func TestNewResMapFromResourceSlice(t *testing.T) {
 	}
 
 	dup := append(slices.Clone(list), mkRes(t, gvkT{"v1", "ConfigMap"}, "default", "cm-3"))
-	m, err = newResMapFromResourceSlice(dup)
+	m, err = NewFromResources(dup)
 	const want = "may not add resource with an already registered id: " +
 		"ConfigMap.v1.[noGrp]/cm-3.default"
 	if errStr(err) != want {
