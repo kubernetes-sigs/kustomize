@@ -54,6 +54,44 @@ go test -v -run TestBadPatchStrategicMergeTransformer PatchStrategicMergeTransfo
 popd
 ```
 
+### Plugin home
+
+Kustomize resolves Exec and Go (`.so`) plugins relative to a *plugin
+home* directory. The directory is chosen by trying the following
+candidates in order and using the **first one that exists**:
+
+1. `$KUSTOMIZE_PLUGIN_HOME` — set this to override the default search
+   paths below (handy when plugins live outside your home directory).
+2. `$XDG_CONFIG_HOME/kustomize/plugin` — only consulted when
+   `XDG_CONFIG_HOME` is set to a non-empty value.
+3. `$HOME/.config/kustomize/plugin` — the default XDG location, used
+   when `XDG_CONFIG_HOME` is unset. On Windows, `%USERPROFILE%` is used
+   in place of `$HOME`.
+4. `$HOME/kustomize/plugin` — the final fallback.
+
+If none of these directories exist, plugin resolution fails with an
+"unable to find plugin root" error that lists every path that was tried.
+The resolution logic lives in
+[`api/konfig/plugins.go`](../api/konfig/plugins.go)
+(`DefaultAbsPluginHome` / `FirstDirThatExistsElseError`).
+
+The `generators` and `transformers` fields in a `kustomization.yaml` are
+lists of file paths; each entry points to a *plugin configuration file*.
+The plugin's `apiVersion` and `kind` are read from that referenced file,
+not from the list entry itself. Given a plugin home `<home>`, kustomize
+looks for the plugin under
+`<home>/<apiVersion group>/<apiVersion version>/<lowercase kind>/`, first
+as an executable named `<Kind>` (an Exec plugin) and then as
+`<Kind>.so` (a Go plugin).
+
+For example, with `KUSTOMIZE_PLUGIN_HOME=/opt/kustomize-plugins` and a
+`transformers` entry referencing a config whose `apiVersion` is
+`example.com/v1` and `kind` is `MyTransformer`, kustomize looks for
+`/opt/kustomize-plugins/example.com/v1/mytransformer/MyTransformer`
+(exec) and then
+`/opt/kustomize-plugins/example.com/v1/mytransformer/MyTransformer.so`
+(Go).
+
 ### Plugin styles
 
 For more discussion, see [extending kustomize].
