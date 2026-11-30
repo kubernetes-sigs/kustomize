@@ -237,6 +237,40 @@ func TestAppendAllEmptyListDegenerateReceiver(t *testing.T) {
 	}
 }
 
+// TestNewResMapFromResourceSlice checks that the bulk constructor keeps the order of
+// its input and rejects a duplicate id, including one that differs only by an
+// empty versus "default" namespace.
+func TestNewResMapFromResourceSlice(t *testing.T) {
+	list := mkConfigMaps(t, 0, 10)
+	m, err := newResMapFromResourceSlice(list)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !slices.Equal(m.Resources(), list) {
+		t.Fatalf("resources are not the input, in order")
+	}
+
+	dup := append(slices.Clone(list), mkRes(t, gvkT{"v1", "ConfigMap"}, "default", "cm-3"))
+	m, err = newResMapFromResourceSlice(dup)
+	const want = "may not add resource with an already registered id: " +
+		"ConfigMap.v1.[noGrp]/cm-3.default"
+	if errStr(err) != want {
+		t.Fatalf("expected %q, got %q", want, errStr(err))
+	}
+	if m != nil {
+		t.Fatalf("expected a nil ResMap on error")
+	}
+}
+
+func BenchmarkNewResMapFromResourceSlice(b *testing.B) {
+	list := mkConfigMaps(b, 0, 1000)
+	for i := 0; i < b.N; i++ {
+		if _, err := newResMapFromResourceSlice(list); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkAppendAll(b *testing.B) {
 	for _, tc := range []struct{ held, incoming int }{
 		{0, 1000}, {1000, 0}, {1000, 1}, {1000, 2}, {1000, 3}, {1000, 4}, {1000, 8}, {1000, 1000},
