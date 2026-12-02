@@ -466,12 +466,52 @@ func (m *resWrangler) AppendAll(other ResMap) error {
 
 // appendAll appends all the resources, error on Id collision.
 func (m *resWrangler) appendAll(list []*resource.Resource) error {
-	for _, res := range list {
-		if err := m.Append(res); err != nil {
-			return err
+	if len(list) < minAppendsForIdIndex {
+		// Scanning the held resources once per incoming resource costs
+		// no more than indexing all of them, and allocates nothing.
+		for _, res := range list {
+			if err := m.Append(res); err != nil {
+				return err
+			}
 		}
+		return nil
+	}
+	// Index the ids already held, so that each incoming resource is checked
+	// with a lookup rather than a scan of everything appended so far. The
+	// index lives only for this call: resources can be mutated without the
+	// resWrangler knowing, so a longer lived index could go stale.
+	seen := make(map[idKey]struct{}, len(m.rList)+len(list))
+	for _, res := range m.rList {
+		seen[makeIdKey(res.CurId())] = struct{}{}
+	}
+	m.rList = slices.Grow(m.rList, len(list))
+	for _, res := range list {
+		id := res.CurId()
+		key := makeIdKey(id)
+		if _, found := seen[key]; found {
+			return fmt.Errorf(
+				"may not add resource with an already registered id: %s", id)
+		}
+		seen[key] = struct{}{}
+		m.append(res)
 	}
 	return nil
+}
+
+// minAppendsForIdIndex is the number of incoming resources at which appendAll
+// indexes the held ids instead of scanning them for each incoming resource.
+// In BenchmarkAppendAll, building the index takes as long as about one and a
+// half scans, and it allocates a map entry per held resource. From three
+// incoming resources it takes at most two thirds of the time of the scans.
+const minAppendsForIdIndex = 3
+
+// idKey holds exactly the fields that ResId.Equals compares.
+type idKey struct {
+	namespace, group, version, kind, name string
+}
+
+func makeIdKey(id resid.ResId) idKey {
+	return idKey{id.EffectiveNamespace(), id.Group, id.Version, id.Kind, id.Name}
 }
 
 // AbsorbAll implements ResMap.
