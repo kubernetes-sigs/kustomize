@@ -249,6 +249,11 @@ func setFieldValue(options *types.FieldOptions, targetField *yaml.RNode, value *
 
 	if targetField.YNode().Kind == yaml.ScalarNode {
 		// For scalar, only copy the value (leave any type intact to auto-convert int->string or string->int)
+		if targetField.YNode().Tag == "" && (options == nil || options.Delimiter == "") {
+			// created by this replacement, so it takes the source's type
+			targetField.YNode().Tag = value.YNode().Tag
+			targetField.YNode().Style = value.YNode().Style
+		}
 		targetField.YNode().Value = value.YNode().Value
 	} else {
 		targetField.SetYNode(value.YNode())
