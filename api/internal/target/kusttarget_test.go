@@ -638,3 +638,11 @@ func (l loaderWithRenamedRoots) Load(path string) ([]byte, error) {
 func (l loaderWithRenamedRoots) Cleanup() error {
 	return l.baseLoader.Cleanup() //nolint:wrapcheck // baseLoader's error is sufficient
 }
+
+func (l loaderNewThrowsError) ReadDir(path string) ([]string, error) {
+	return l.baseLoader.ReadDir(path)
+}
+
+func (l loaderWithRenamedRoots) ReadDir(path string) ([]string, error) {
+	return l.baseLoader.ReadDir(path)
+}

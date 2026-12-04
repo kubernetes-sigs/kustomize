@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"bytes"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -79,6 +80,27 @@ func (kvl *loader) keyValuesFromFileSources(sources []string) ([]types.Pair, err
 		k, fPath, err := generators.ParseFileSource(s)
 		if err != nil {
 			return nil, err
+		}
+		paths, err := kvl.ldr.ReadDir(fPath)
+		if err != nil {
+			return nil, err
+		}
+		if paths != nil {
+			if strings.Contains(s, "=") {
+				return nil, fmt.Errorf("cannot assign a key to directory source %q", s)
+			}
+			for _, path := range paths {
+				key := filepath.Base(path)
+				if err := kvl.validator.ErrIfInvalidKey(key); err != nil {
+					continue
+				}
+				content, err := kvl.ldr.Load(path)
+				if err != nil {
+					return nil, err
+				}
+				kvs = append(kvs, types.Pair{Key: key, Value: string(content)})
+			}
+			continue
 		}
 		content, err := kvl.ldr.Load(fPath)
 		if err != nil {

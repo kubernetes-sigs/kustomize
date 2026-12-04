@@ -9,7 +9,9 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"sigs.k8s.io/kustomize/api/ifc"
@@ -329,6 +331,56 @@ func (fl *FileLoader) Load(path string) ([]byte, error) {
 		return nil, err
 	}
 	return fl.fSys.ReadFile(path)
+}
+
+// ReadDir lists immediate regular files in a directory below the loader root.
+func (fl *FileLoader) ReadDir(path string) ([]string, error) {
+	if IsRemoteFile(path) {
+		return nil, nil
+	}
+	if !filepath.IsAbs(path) {
+		path = fl.root.Join(path)
+	}
+	dir, file, err := fl.fSys.CleanedAbs(path)
+	if err != nil {
+		return nil, err
+	}
+	if file != "" {
+		return nil, nil
+	}
+	if !dir.HasPrefix(fl.root) {
+		return nil, fmt.Errorf("security; directory '%s' is not in or below '%s'", path, fl.root)
+	}
+	entries, err := fl.fSys.ReadDir(dir.String())
+	if err != nil {
+		return nil, err
+	}
+	paths := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		path := dir.Join(entry)
+		if fl.fSys.IsDir(path) {
+			continue
+		}
+		path, err = fl.loadRestrictor(fl.fSys, fl.root, path)
+		if err != nil {
+			return nil, err
+		}
+		var regular bool
+		if err := fl.fSys.Walk(path, func(_ string, info os.FileInfo, err error) error {
+			if err != nil {
+				return err
+			}
+			regular = info.Mode().IsRegular()
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+		if regular {
+			paths = append(paths, dir.Join(entry))
+		}
+	}
+	sort.Strings(paths)
+	return paths, nil
 }
 
 func (fl *FileLoader) httpClientGetContent(path string) ([]byte, error) {

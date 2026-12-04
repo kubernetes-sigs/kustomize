@@ -33,7 +33,7 @@ _build:
 
 * **files** ([]string), optional
 
-    List of files paths to use in creating a list of key value pairs. A source should be in the form [{key}=]{path}. If the `key=` argument is not provided, the key is the path's basename. If the `key=` argument is provided, it becomes the key. The value is the file contents. Specifying a directory will iterate each named file in the directory whose basename is a valid resource key.
+    List of files paths to use in creating a list of key value pairs. A source should be in the form [{key}=]{path}. If the `key=` argument is not provided, the key is the path's basename. If the `key=` argument is provided, it becomes the key. The value is the file contents. Specifying a local directory (for example `config/`) includes its files in filename order, using their basename as configmap key. Subdirectories and files with invalid resource keys are skipped. Directory sources cannot use `key=` syntax or wildcard patterns and must be within the kustomization root.
 
 * **envs** ([]string), optional
 

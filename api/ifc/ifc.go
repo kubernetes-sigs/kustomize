@@ -42,6 +42,10 @@ type Loader interface {
 	// Load returns the bytes read from the location or an error.
 	Load(location string) ([]byte, error)
 
+	// ReadDir returns sorted regular file paths in a local directory, without recursion.
+	// It returns nil, nil when location is not a directory.
+	ReadDir(location string) ([]string, error)
+
 	// Cleanup cleans the loader
 	Cleanup() error
 }

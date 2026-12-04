@@ -130,3 +130,17 @@ func (ll *Loader) New(path string) (ifc.Loader, error) {
 		local:  ll.local && ldr.Repo() == "",
 	}, nil
 }
+
+// ReadDir validates directory entries using the localize file constraints.
+func (ll *Loader) ReadDir(path string) ([]string, error) {
+	paths, err := ll.Loader.ReadDir(path)
+	if err != nil {
+		return nil, err
+	}
+	for _, file := range paths {
+		if _, err := ll.Load(file); err != nil {
+			return nil, err
+		}
+	}
+	return paths, nil
+}
