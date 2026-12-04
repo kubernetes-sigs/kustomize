@@ -33,7 +33,9 @@ _build:
 
 * **files** ([]string), optional
 
-    List of files paths to use in creating a list of key value pairs. A source should be in the form [{key}=]{path}. If the `key=` argument is not provided, the key is the path's basename. If the `key=` argument is provided, it becomes the key. The value is the file contents. Specifying a directory will iterate each named file in the directory whose basename is a valid resource key.
+    List of file paths to use in creating a list of key value pairs. A source should be in the form `[{key}=]{path}`. If the `key=` argument is not provided, the key is the path's basename. If the `key=` argument is provided, it becomes the key. The value is the file contents. Each path must identify a file; directories and glob patterns are not supported at build time.
+
+    With the standalone `kustomize` CLI, expand a glob at edit time using `kustomize edit add configmap my-config --from-file='config/*'` (or `kustomize edit add secret` for Secrets). Quote the pattern so Kustomize, not the shell, expands it. The command writes the matched file paths explicitly into `kustomization.yaml`; builds use that list without discovering new files. `kubectl kustomize` and `kubectl apply -k` do not support edit commands; if using only kubectl, list the file paths manually.
 
 * **envs** ([]string), optional
 
