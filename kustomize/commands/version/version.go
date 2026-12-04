@@ -58,6 +58,13 @@ func (o *Options) Validate(_ []string) error {
 			return fmt.Errorf("--short and --output are mutually exclusive")
 		}
 	}
+	switch o.Output {
+	case "", "yaml", "json":
+	default:
+		// Run() only handles these two formats, so anything else used to
+		// print nothing and still exit 0.
+		return fmt.Errorf("--output must be 'yaml' or 'json'")
+	}
 	return nil
 }
 
