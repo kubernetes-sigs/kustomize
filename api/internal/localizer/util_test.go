@@ -53,6 +53,10 @@ func (fl *fakeLoader) Load(_ string) ([]byte, error) {
 func (fl *fakeLoader) New(path string) (ifc.Loader, error) {
 	return &fakeLoader{path}, nil
 }
+func (fl *fakeLoader) ReadDir(_ string) ([]string, error) {
+	return nil, nil
+}
+
 func (fl *fakeLoader) Cleanup() error {
 	return nil
 }

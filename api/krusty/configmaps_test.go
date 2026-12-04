@@ -772,3 +772,47 @@ metadata:
   name: b-example-configmap-6ct58987ht
 `)
 }
+
+func TestConfigMapGeneratorDirectorySource(t *testing.T) {
+	th := kusttest_test.MakeHarness(t)
+	th.WriteK(".", `
+configMapGenerator:
+- name: directory-config
+  files:
+  - config/
+generatorOptions:
+  disableNameSuffixHash: true
+`)
+	th.WriteF("config/z.txt", "last")
+	th.WriteF("config/a.txt", "first")
+	th.WriteF("config/nested/ignored.txt", "ignored")
+	th.WriteF("config/binary.bin", "\xff\x00")
+	m := th.Run(".", th.MakeDefaultOptions())
+	th.AssertActualEqualsExpected(m, `
+apiVersion: v1
+binaryData:
+  binary.bin: /wA=
+data:
+  a.txt: first
+  z.txt: last
+kind: ConfigMap
+metadata:
+  name: directory-config
+`)
+}
+
+func TestConfigMapGeneratorDirectoryDuplicateKey(t *testing.T) {
+	th := kusttest_test.MakeHarness(t)
+	th.WriteK(".", `
+configMapGenerator:
+- name: directory-config
+  files:
+  - config/
+  literals:
+  - a.txt=duplicate
+`)
+	th.WriteF("config/a.txt", "first")
+	if err := th.RunWithErr(".", th.MakeDefaultOptions()); err == nil {
+		t.Fatal("expected duplicate key error")
+	}
+}

@@ -122,3 +122,26 @@ func TestKeyValuesFromFileSources(t *testing.T) {
 		}
 	}
 }
+
+func TestKeyValuesFromDirectorySources(t *testing.T) {
+	fSys := filesys.MakeFsInMemory()
+	require.NoError(t, fSys.WriteFile("/config/z.txt", []byte("last")))
+	require.NoError(t, fSys.WriteFile("/config/a.txt", []byte("first\n\n")))
+	require.NoError(t, fSys.WriteFile("/config/nested/ignored.txt", []byte("ignored")))
+	require.NoError(t, fSys.MkdirAll("/empty"))
+	kvl := makeKvLoader(fSys)
+	for _, source := range []string{"config", "config/", "./config/"} {
+		t.Run(source, func(t *testing.T) {
+			pairs, err := kvl.keyValuesFromFileSources([]string{source})
+			require.NoError(t, err)
+			require.Equal(t, []types.Pair{{Key: "a.txt", Value: "first\n\n"}, {Key: "z.txt", Value: "last"}}, pairs)
+		})
+	}
+	pairs, err := kvl.keyValuesFromFileSources([]string{"empty"})
+	require.NoError(t, err)
+	require.Empty(t, pairs)
+	_, err = kvl.keyValuesFromFileSources([]string{"key=config/"})
+	require.ErrorContains(t, err, "cannot assign a key to directory source")
+	_, err = kvl.keyValuesFromFileSources([]string{"missing/"})
+	require.Error(t, err)
+}

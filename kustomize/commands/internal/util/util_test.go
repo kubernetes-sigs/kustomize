@@ -160,3 +160,7 @@ func (l fakeLoader) Load(location string) ([]byte, error) {
 func (l fakeLoader) Cleanup() error {
 	return nil
 }
+
+func (l fakeLoader) ReadDir(path string) ([]string, error) {
+	return []string{}, nil
+}
