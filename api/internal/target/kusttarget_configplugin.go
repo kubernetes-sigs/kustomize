@@ -158,6 +158,7 @@ var generatorConfigurators = map[builtinhelpers.BuiltinPluginType]func(
 		var c struct {
 			types.HelmGlobals
 			types.HelmChart
+			DefaultResourceNamespace bool
 		}
 		var globals types.HelmGlobals
 		if kt.kustomization.HelmGlobals != nil {
@@ -166,6 +167,7 @@ var generatorConfigurators = map[builtinhelpers.BuiltinPluginType]func(
 		for _, chart := range kt.kustomization.HelmCharts {
 			c.HelmGlobals = globals
 			c.HelmChart = chart
+			c.DefaultResourceNamespace = kt.kustomization.Namespace != "" || kt.helmRootNamespace != ""
 			// Pass kustomize namespace to helm
 			// Fixes https://github.com/kubernetes-sigs/kustomize/issues/5566
 			// Also propagate parent namespace for multi-level kustomization hierarchies
