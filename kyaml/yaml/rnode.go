@@ -1358,6 +1358,10 @@ func (rn *RNode) GetFieldValue(path string) (interface{}, error) {
 	switch yn.Tag {
 	case NodeTagString:
 		return yn.Value, nil
+	case NodeTagNull:
+		// A null field has no value; returning the literal "null" made it
+		// indistinguishable from a string that spells "null".
+		return nil, nil
 	case NodeTagInt:
 		return strconv.Atoi(yn.Value)
 	case NodeTagFloat:
