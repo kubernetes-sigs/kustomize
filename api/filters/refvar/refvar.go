@@ -68,6 +68,11 @@ func updateNodeValue(node *yaml.Node, newValue interface{}) {
 	case float64:
 		node.SetString(strconv.FormatFloat(newValue, 'f', -1, 64))
 		node.Tag = yaml.NodeTagFloat
+	case nil:
+		// A null field resolves to no value; keep the node null instead of
+		// asserting a string on it.
+		node.Value = "null"
+		node.Tag = yaml.NodeTagNull
 	default:
 		node.SetString(newValue.(string))
 		node.Tag = yaml.NodeTagString
