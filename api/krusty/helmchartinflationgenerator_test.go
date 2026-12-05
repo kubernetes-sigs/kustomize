@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	kusttest_test "sigs.k8s.io/kustomize/api/testutils/kusttest"
 	"sigs.k8s.io/kustomize/kyaml/copyutil"
+	"sigs.k8s.io/kustomize/kyaml/resid"
 )
 
 const (
@@ -1306,4 +1307,46 @@ func copyValuesFilesTestChartsIntoHarness(t *testing.T, th *kusttest_test.Harnes
 	fs := th.GetFSys()
 	require.NoError(t, fs.MkdirAll(filepath.Join(thDir, "templates")))
 	require.NoError(t, copyutil.CopyDir(th.GetFSys(), chartDir, thDir))
+}
+
+func TestHelmChartGeneratedConfigMapReference(t *testing.T) {
+	th := kusttest_test.MakeEnhancedHarnessWithTmpRoot(t)
+	defer th.Reset()
+	if err := th.ErrIfNoHelm(); err != nil {
+		t.Skip("skipping: " + err.Error())
+	}
+
+	chart := filepath.Join(th.GetRoot(), "charts", "consumer")
+	require.NoError(t, th.GetFSys().MkdirAll(filepath.Join(chart, "templates")))
+	th.WriteF(filepath.Join(chart, "Chart.yaml"), "apiVersion: v2\nname: consumer\nversion: 1.0.0\n")
+	th.WriteF(filepath.Join(chart, "values.yaml"), "{}")
+	th.WriteF(filepath.Join(chart, "templates", "pod.yaml"), `
+apiVersion: v1
+kind: Pod
+metadata:
+  name: consumer
+spec:
+  volumes:
+  - name: config
+    configMap:
+      name: settings
+`)
+	th.WriteK(th.GetRoot(), `
+namespace: tenant
+configMapGenerator:
+- name: settings
+  literals: [mode=test]
+helmCharts:
+- name: consumer
+`)
+
+	resources := th.Run(th.GetRoot(), th.MakeOptionsPluginsEnabled())
+	configMaps := resources.GetMatchingResourcesByCurrentId(func(id resid.ResId) bool { return id.Kind == "ConfigMap" })
+	pods := resources.GetMatchingResourcesByCurrentId(func(id resid.ResId) bool { return id.Kind == "Pod" })
+	require.Len(t, configMaps, 1)
+	require.Len(t, pods, 1)
+	name, err := pods[0].GetString("spec.volumes[0].configMap.name")
+	require.NoError(t, err)
+	require.NotEqual(t, "settings", configMaps[0].GetName())
+	require.Equal(t, configMaps[0].GetName(), name)
 }
