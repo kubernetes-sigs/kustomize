@@ -2,13 +2,16 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # build
-FROM public.ecr.aws/docker/library/golang:1.27.1 AS builder
+# cross-compile on the build host
+FROM --platform=$BUILDPLATFORM public.ecr.aws/docker/library/golang:1.27.1 AS builder
 ARG VERSION
 ARG DATE
+ARG TARGETOS
+ARG TARGETARCH
 RUN mkdir /build
 ADD . /build/
 WORKDIR /build/kustomize
-RUN CGO_ENABLED=0 GO111MODULE=on go build \
+RUN CGO_ENABLED=0 GO111MODULE=on GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
     -ldflags="-s -X sigs.k8s.io/kustomize/api/provenance.version=${VERSION} \
     -X sigs.k8s.io/kustomize/api/provenance.buildDate=${DATE}"
 
