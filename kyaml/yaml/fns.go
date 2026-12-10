@@ -105,6 +105,18 @@ func (e ElementSetter) Filter(rn *RNode) (*RNode, error) {
 		var err error
 		found := true
 		for j := range e.Keys {
+			if strings.Contains(e.Keys[j], ".") {
+				// dotted key (e.g. metadata.name): resolve nested field
+				v, nerr := NestedFieldValue(newNode, e.Keys[j])
+				if nerr != nil {
+					return nil, nerr
+				}
+				if j >= len(e.Values) || v != e.Values[j] {
+					found = false
+					break
+				}
+				continue
+			}
 			if j < len(e.Values) {
 				val, err = newNode.Pipe(FieldMatcher{Name: e.Keys[j], StringValue: e.Values[j]})
 			}
@@ -233,6 +245,26 @@ func MatchElement(field, value string) ElementMatcher {
 	return ElementMatcher{Keys: []string{field}, Values: []string{value}}
 }
 
+// NestedFieldValue resolves a dotted field path (e.g. "metadata.name") on rn
+// and returns the scalar value, or "" if any segment is missing.
+func NestedFieldValue(rn *RNode, path string) (string, error) {
+	cur := rn
+	for _, part := range strings.Split(path, ".") {
+		if cur == nil || cur.IsNil() {
+			return "", nil
+		}
+		f := cur.Field(part)
+		if f == nil || f.Value.IsNil() {
+			return "", nil
+		}
+		cur = f.Value
+	}
+	if cur.YNode() == nil {
+		return "", nil
+	}
+	return cur.YNode().Value, nil
+}
+
 func MatchElementList(keys []string, values []string) ElementMatcher {
 	return ElementMatcher{Keys: keys, Values: values}
 }
@@ -310,6 +342,23 @@ func (e ElementMatcher) Filter(rn *RNode) (*RNode, error) {
 
 		matchesElement := true
 		for i := range e.Keys {
+			if strings.Contains(e.Keys[i], ".") {
+				// dotted key (e.g. metadata.name): resolve nested field
+				v, nerr := NestedFieldValue(elem, e.Keys[i])
+				if nerr != nil {
+					return nil, nerr
+				}
+				if e.MatchAnyValue {
+					if v == "" {
+						matchesElement = false
+						break
+					}
+				} else if v != e.Values[i] {
+					matchesElement = false
+					break
+				}
+				continue
+			}
 			if e.MatchAnyValue {
 				field, err = elem.Pipe(Get(e.Keys[i]))
 			} else {

@@ -12,6 +12,22 @@ import (
 	"sigs.k8s.io/kustomize/kyaml/yaml"
 )
 
+// nestedKeyValue returns the scalar value at dotted key (e.g. "metadata.name")
+// on elem, or "" if absent. Plain keys delegate to yaml.Get.
+func nestedKeyValue(elem *yaml.RNode, key string) (string, error) {
+	if !strings.Contains(key, ".") {
+		v, err := elem.Pipe(yaml.Get(key))
+		if err != nil {
+			return "", err
+		}
+		if v.IsNil() {
+			return "", nil
+		}
+		return v.YNode().Value, nil
+	}
+	return yaml.NestedFieldValue(elem, key)
+}
+
 // appendListNode will append the nodes from src to dst and return dst.
 // src and dst should be both sequence node. key is used to call ElementSetter.
 // ElementSetter will use key-value pair to find and set the element in sequence
@@ -37,12 +53,11 @@ func appendListNode(dst, src *yaml.RNode, keys []string) (*yaml.RNode, error) {
 		// in sequence.
 		v := []string{}
 		for _, key := range keys {
-			tmpNode := yaml.NewRNode(elem)
-			valueNode, err := tmpNode.Pipe(yaml.Get(key))
+			val, err := nestedKeyValue(yaml.NewRNode(elem), key)
 			if err != nil {
 				return nil, err
 			}
-			if valueNode.IsNil() {
+			if val == "" {
 				// no key found, directly append to dst
 				err = dst.PipeE(yaml.Append(elem))
 				if err != nil {
@@ -50,7 +65,7 @@ func appendListNode(dst, src *yaml.RNode, keys []string) (*yaml.RNode, error) {
 				}
 				continue
 			}
-			v = append(v, valueNode.YNode().Value)
+			v = append(v, val)
 		}
 
 		// When there are multiple keys, ElementSetter appends the node to dst
@@ -203,7 +218,7 @@ func (l *Walker) setAssociativeSequenceElements(valuesList [][]string, keys []st
 					return nil, err
 				}
 				exit = true
-			} else if val.Field(key) == nil && validValues[i] != "" {
+			} else if !strings.Contains(key, ".") && val.Field(key) == nil && validValues[i] != "" {
 				// make sure the key is set on the field
 				_, err = val.Pipe(yaml.SetField(key, yaml.NewScalarRNode(validValues[i])))
 				if err != nil {

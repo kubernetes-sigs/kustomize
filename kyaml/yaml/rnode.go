@@ -884,6 +884,12 @@ func (rn *RNode) ElementValuesList(keys []string) ([][]string, error) {
 
 	for i := 0; i < len(rn.Content()); i++ {
 		for _, key := range keys {
+			if strings.Contains(key, ".") {
+				// dotted key (e.g. metadata.name): resolve nested field
+				v, _ := NestedFieldValue(NewRNode(rn.Content()[i]), key)
+				elements[i] = append(elements[i], v)
+				continue
+			}
 			field := NewRNode(rn.Content()[i]).Field(key)
 			if field.IsNilOrEmpty() {
 				elements[i] = append(elements[i], "")
@@ -968,8 +974,36 @@ func (rn *RNode) GetAssociativeKey() string {
 		}
 	}
 
+	// element doesn't have a top-level associative key; fall back to
+	// metadata/name for embedded resource templates such as
+	// StatefulSet volumeClaimTemplates (PersistentVolumeClaim elements).
+	if checkNestedKey("metadata", "name", rn.Content()) {
+		return "metadata.name"
+	}
+
 	// element doesn't have an associative keys
 	return ""
+}
+
+// checkNestedKey returns true if all elems have the nested key path
+// (e.g. metadata -> name) as a scalar field.
+func checkNestedKey(first, second string, elems []*Node) bool {
+	if len(elems) == 0 {
+		return false
+	}
+	for i := range elems {
+		elem := NewRNode(elems[i])
+		meta := elem.Field(first)
+		if meta == nil || meta.Value.IsNil() {
+			return false
+		}
+		name := meta.Value.Field(second)
+		if name == nil || name.Value.IsNil() || name.Value.YNode() == nil ||
+			name.Value.YNode().Value == "" {
+			return false
+		}
+	}
+	return true
 }
 
 // MarshalJSON creates a byte slice from the RNode.

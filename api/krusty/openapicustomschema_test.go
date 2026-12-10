@@ -404,18 +404,10 @@ openapi:
 		writeCustomResource(th, "base/mycrd.yaml")
 		writeTestSchema(th, "base/")
 		m := th.Run("overlay", th.MakeDefaultOptions())
-		th.AssertActualEqualsExpected(m, `
-apiVersion: example.com/v1alpha1
-kind: MyCRD
-metadata:
-  name: service
-spec:
-  template:
-    spec:
-      containers:
-      - image: nginx
-        name: server
-`)
+		// Overlay selects builtin schema; containers have no merge strategy
+		// there, so they merge by inferred `name` key and retain
+		// command/ports from the base (same result as patchedCustomResource).
+		th.AssertActualEqualsExpected(m, patchedCustomResource)
 		assert.Equal(t, "v1.21.2", openapi.GetSchemaVersion())
 	})
 }

@@ -750,27 +750,9 @@ func TestApplySmPatch(t *testing.T) {
 				changeImagePatch(myCRD, "nginx:latest"),
 				addContainerAndEnvPatch(myCRD),
 			},
-			// Might be better if this complained about patch conflict.
-			// See plugin/builtin/patchstrategicmergetransformer/psmt_test.go
-			expected: `apiVersion: apps/v1
-kind: myCRD
-metadata:
-  name: deploy1
-spec:
-  template:
-    metadata:
-      labels:
-        old-label: old-value
-        some-label: some-value
-    spec:
-      containers:
-      - env:
-        - name: ANOTHERENV
-          value: ANOTHERVALUE
-        name: nginx
-      - image: anotherimage
-        name: anothercontainer
-`,
+			// No schema: containers merge by inferred `name` key (env retained,
+			// image updated, second container appended) -- same as withschema.
+			expected: expectedResultMultiPatch(myCRD, false),
 		},
 		"noschema-image-container-label": {
 			base: baseResource(myCRD),
@@ -779,24 +761,8 @@ spec:
 				addContainerAndEnvPatch(myCRD),
 				addLabelAndEnvPatch(myCRD),
 			},
-			// Might be better if this complained about patch conflict.
-			expected: `apiVersion: apps/v1
-kind: myCRD
-metadata:
-  name: deploy1
-spec:
-  template:
-    metadata:
-      labels:
-        old-label: old-value
-        some-label: some-value
-    spec:
-      containers:
-      - env:
-        - name: SOMEENV
-          value: SOMEVALUE
-        name: nginx
-`,
+			// No schema: containers merge by inferred `name` key (see above).
+			expected: expectedResultMultiPatch(myCRD, true),
 		},
 		"noschema-container-label-image": {
 			base: baseResource(myCRD),
@@ -805,22 +771,8 @@ spec:
 				addLabelAndEnvPatch(myCRD),
 				changeImagePatch(myCRD, "nginx:latest"),
 			},
-			// Might be better if this complained about patch conflict.
-			expected: `apiVersion: apps/v1
-kind: myCRD
-metadata:
-  name: deploy1
-spec:
-  template:
-    metadata:
-      labels:
-        old-label: old-value
-        some-label: some-value
-    spec:
-      containers:
-      - image: nginx:latest
-        name: nginx
-`,
+			// No schema: containers merge by inferred `name` key (see above).
+			expected: expectedResultMultiPatch(myCRD, true),
 		},
 
 		"withschema-label-latest-someV-01": {
@@ -935,6 +887,7 @@ spec:
 				changeImagePatch(myCRD, "nginx:latest"),
 				changeImagePatch(myCRD, "nginx:1.7.9"),
 			},
+			// No schema: containers merge by inferred `name` key, so env retained.
 			expected: `apiVersion: apps/v1
 kind: myCRD
 metadata:
@@ -947,7 +900,10 @@ spec:
         some-label: some-value
     spec:
       containers:
-      - image: nginx:1.7.9
+      - env:
+        - name: SOMEENV
+          value: SOMEVALUE
+        image: nginx:1.7.9
         name: nginx
 `,
 		},
@@ -958,15 +914,7 @@ spec:
 				addLabelAndEnvPatch(myCRD),
 				changeImagePatch(myCRD, "nginx:1.7.9"),
 			},
-			expected: expectedResultJMP("nginx:1.7.9"),
-		},
-		"noschema-latest-label-someV-03": {
-			base: baseResource(myCRD),
-			patch: []string{
-				changeImagePatch(myCRD, "nginx:1.7.9"),
-				addLabelAndEnvPatch(myCRD),
-				changeImagePatch(myCRD, "nginx:latest"),
-			},
+			// No schema: containers merge by inferred `name` key, so env retained.
 			expected: `apiVersion: apps/v1
 kind: myCRD
 metadata:
@@ -979,7 +927,38 @@ spec:
         some-label: some-value
     spec:
       containers:
-      - image: nginx:latest
+      - env:
+        - name: SOMEENV
+          value: SOMEVALUE
+        image: nginx:1.7.9
+        name: nginx
+`,
+		},
+		"noschema-latest-label-someV-03": {
+			base: baseResource(myCRD),
+			patch: []string{
+				changeImagePatch(myCRD, "nginx:1.7.9"),
+				addLabelAndEnvPatch(myCRD),
+				changeImagePatch(myCRD, "nginx:latest"),
+			},
+			// No schema: containers merge by inferred `name` key, so fields
+			// added by earlier patches (env) are retained.
+			expected: `apiVersion: apps/v1
+kind: myCRD
+metadata:
+  name: deploy1
+spec:
+  template:
+    metadata:
+      labels:
+        old-label: old-value
+        some-label: some-value
+    spec:
+      containers:
+      - env:
+        - name: SOMEENV
+          value: SOMEVALUE
+        image: nginx:latest
         name: nginx
 `,
 		},
@@ -991,6 +970,7 @@ spec:
 				addLabelAndEnvPatch(myCRD),
 				changeImagePatch(myCRD, "nginx:nginx"),
 			},
+			// No schema: containers merge by inferred `name` key (see -03).
 			expected: `apiVersion: apps/v1
 kind: myCRD
 metadata:
@@ -1003,7 +983,10 @@ spec:
         some-label: some-value
     spec:
       containers:
-      - image: nginx:nginx
+      - env:
+        - name: SOMEENV
+          value: SOMEVALUE
+        image: nginx:nginx
         name: nginx
 `,
 		},
@@ -1317,47 +1300,6 @@ spec:
           value: ANOTHERVALUE
         - name: SOMEENV
           value: SOMEVALUE`)
-}
-
-// utility method building the expected output of a JMP.
-// imagename parameter allows to build a result consistent
-// with the JMP behavior which basically overrides the
-// entire "containers" list.
-func expectedResultJMP(imagename string) string {
-	if imagename == "" {
-		return `apiVersion: apps/v1
-kind: myCRD
-metadata:
-  name: deploy1
-spec:
-  template:
-    metadata:
-      labels:
-        old-label: old-value
-        some-label: some-value
-    spec:
-      containers:
-      - env:
-        - name: SOMEENV
-          value: SOMEVALUE
-        name: nginx
-`
-	}
-	return fmt.Sprintf(`apiVersion: apps/v1
-kind: myCRD
-metadata:
-  name: deploy1
-spec:
-  template:
-    metadata:
-      labels:
-        old-label: old-value
-        some-label: some-value
-    spec:
-      containers:
-      - image: %s
-        name: nginx
-`, imagename)
 }
 
 func TestSameEndingSubarray(t *testing.T) {

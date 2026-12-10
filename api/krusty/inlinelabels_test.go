@@ -908,3 +908,142 @@ spec:
       restartPolicy: Never
 `)
 }
+
+// Regression test for https://github.com/kubernetes-sigs/kustomize/issues/6000:
+// labels applied by an inner kustomization (includeSelectors+includeTemplates)
+// to spec/volumeClaimTemplates[]/metadata/labels must survive a strategic
+// merge patch in an outer kustomization that rewrites the same
+// volumeClaimTemplates element (matched by metadata.name).
+func TestKustomizationLabelsInStatefulSetVolumeClaimTemplatesSurvivePatch(t *testing.T) {
+	th := kusttest_test.MakeHarness(t)
+	th.WriteF("source/sts.yaml", `
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  labels:
+    app.kubernetes.io/component: vmstorage
+  name: vmstorage
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: vmstorage
+  serviceName: vmstorage
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: vmstorage
+    spec:
+      containers:
+      - name: vmstorage
+        image: quay.io/victoriametrics/vmstorage:v1.128.0-cluster
+  volumeClaimTemplates:
+  - apiVersion: v1
+    kind: PersistentVolumeClaim
+    metadata:
+      labels:
+        app.kubernetes.io/component: vmstorage
+      name: vmstorage-data
+    spec:
+      accessModes:
+      - ReadWriteOnce
+      resources:
+        requests:
+          storage: 50Gi
+      storageClassName: gp3
+      volumeMode: Filesystem
+`)
+	th.WriteK("/source", `
+resources:
+- sts.yaml
+labels:
+- pairs:
+    app.kubernetes.io/name: vmcluster
+    app.kubernetes.io/stack: victoriametrics
+  includeSelectors: true
+  includeTemplates: true
+`)
+	th.WriteF("patch.yaml", `
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  labels:
+    app.kubernetes.io/component: vmstorage
+  name: vmstorage
+spec:
+  volumeClaimTemplates:
+  - apiVersion: v1
+    kind: PersistentVolumeClaim
+    metadata:
+      labels:
+        app.kubernetes.io/component: vmstorage
+      name: vmstorage-data
+    spec:
+      accessModes:
+      - ReadWriteOnce
+      resources:
+        requests:
+          storage: 600Gi
+      storageClassName: gp3
+      volumeMode: Filesystem
+`)
+	th.WriteK("/", `
+resources:
+- source
+labels:
+- pairs:
+    app.kubernetes.io/instance: vmcluster-internal
+  includeSelectors: true
+  includeTemplates: true
+patches:
+- path: patch.yaml
+`)
+	m := th.Run("/", th.MakeDefaultOptions())
+	th.AssertActualEqualsExpected(m, `
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  labels:
+    app.kubernetes.io/component: vmstorage
+    app.kubernetes.io/instance: vmcluster-internal
+    app.kubernetes.io/name: vmcluster
+    app.kubernetes.io/stack: victoriametrics
+  name: vmstorage
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: vmstorage
+      app.kubernetes.io/instance: vmcluster-internal
+      app.kubernetes.io/name: vmcluster
+      app.kubernetes.io/stack: victoriametrics
+  serviceName: vmstorage
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: vmstorage
+        app.kubernetes.io/instance: vmcluster-internal
+        app.kubernetes.io/name: vmcluster
+        app.kubernetes.io/stack: victoriametrics
+    spec:
+      containers:
+      - image: quay.io/victoriametrics/vmstorage:v1.128.0-cluster
+        name: vmstorage
+  volumeClaimTemplates:
+  - apiVersion: v1
+    kind: PersistentVolumeClaim
+    metadata:
+      labels:
+        app.kubernetes.io/component: vmstorage
+        app.kubernetes.io/instance: vmcluster-internal
+        app.kubernetes.io/name: vmcluster
+        app.kubernetes.io/stack: victoriametrics
+      name: vmstorage-data
+    spec:
+      accessModes:
+      - ReadWriteOnce
+      resources:
+        requests:
+          storage: 600Gi
+      storageClassName: gp3
+      volumeMode: Filesystem
+`)
+}

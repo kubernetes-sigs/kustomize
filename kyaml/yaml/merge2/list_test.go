@@ -487,4 +487,70 @@ items: []
 			ListIncreaseDirection: yaml.MergeOptionsListAppend,
 		},
 	},
+	{
+
+		description: `volumeClaimTemplates elements merge by metadata/name (issue 6000)`,
+		source: `
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: vmstorage
+spec:
+  volumeClaimTemplates:
+  - apiVersion: v1
+    kind: PersistentVolumeClaim
+    metadata:
+      labels:
+        app.kubernetes.io/component: vmstorage
+      name: vmstorage-data
+    spec:
+      resources:
+        requests:
+          storage: 600Gi
+`,
+		dest: `
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: vmstorage
+spec:
+  volumeClaimTemplates:
+  - apiVersion: v1
+    kind: PersistentVolumeClaim
+    metadata:
+      labels:
+        app.kubernetes.io/component: vmstorage
+        app.kubernetes.io/name: vmcluster
+        app.kubernetes.io/stack: victoriametrics
+      name: vmstorage-data
+    spec:
+      resources:
+        requests:
+          storage: 50Gi
+`,
+		expected: `
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: vmstorage
+spec:
+  volumeClaimTemplates:
+  - apiVersion: v1
+    kind: PersistentVolumeClaim
+    metadata:
+      labels:
+        app.kubernetes.io/component: vmstorage
+        app.kubernetes.io/name: vmcluster
+        app.kubernetes.io/stack: victoriametrics
+      name: vmstorage-data
+    spec:
+      resources:
+        requests:
+          storage: 600Gi
+`,
+		infer: true,
+		mergeOptions: yaml.MergeOptions{
+			ListIncreaseDirection: yaml.MergeOptionsListPrepend,
+		},
+	},
 }

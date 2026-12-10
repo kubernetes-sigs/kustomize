@@ -14,9 +14,10 @@ import (
 // Merge merges fields from src into dest.
 func Merge(src, dest *yaml.RNode, mergeOptions yaml.MergeOptions) (*yaml.RNode, error) {
 	return walk.Walker{
-		Sources:      []*yaml.RNode{dest, src},
-		Visitor:      Merger{},
-		MergeOptions: mergeOptions,
+		Sources:               []*yaml.RNode{dest, src},
+		Visitor:               Merger{},
+		InferAssociativeLists: true,
+		MergeOptions:          mergeOptions,
 	}.Walk()
 }
 
