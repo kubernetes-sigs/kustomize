@@ -66,13 +66,13 @@ func deploymentsFixture(n int) string {
 	return b.String()
 }
 
-func readFixture(t testing.TB, n int) []*yaml.RNode {
-	t.Helper()
+func readFixture(tb testing.TB, n int) []*yaml.RNode {
+	tb.Helper()
 	nodes, err := (&kio.ByteReader{
 		Reader:                strings.NewReader(deploymentsFixture(n)),
 		OmitReaderAnnotations: true,
 	}).Read()
-	require.NoError(t, err)
+	require.NoError(tb, err)
 	return nodes
 }
 
