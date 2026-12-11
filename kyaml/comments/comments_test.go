@@ -417,3 +417,36 @@ metadata:
 		})
 	}
 }
+
+func TestCopyCommentsReorderedListKeepsNullFieldComment(t *testing.T) {
+	from := yaml.MustParse(`apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  template:
+    spec:
+      containers:
+      - name: app
+        image: nginx
+        args: null # no args yet
+      - name: sidecar
+        image: busybox
+`)
+	to := yaml.MustParse(`apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  template:
+    spec:
+      containers:
+      - name: sidecar
+        image: busybox
+      - name: app
+        image: nginx
+        args: null
+`)
+	assert.NoError(t, CopyComments(from, to))
+	assert.Contains(t, to.MustString(), "args: null # no args yet")
+}
