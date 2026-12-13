@@ -4,7 +4,7 @@ go 1.27.0
 
 require (
 	github.com/go-errors/errors v1.5.1
-	github.com/google/gnostic-models v0.7.1
+	github.com/google/gnostic-models v0.7.3
 	github.com/google/go-cmp v0.7.0
 	github.com/monochromegane/go-gitignore v0.0.0-20200626010858-205db1a8cc00
 	github.com/sergi/go-diff v1.4.5
@@ -13,7 +13,7 @@ require (
 	github.com/xlab/treeprint v1.2.0
 	go.yaml.in/yaml/v2 v2.4.5
 	go.yaml.in/yaml/v3 v3.0.6
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 	google.golang.org/protobuf v1.36.12
 	k8s.io/kube-openapi v0.0.0-20261001230523-97fa35140926
 	sigs.k8s.io/yaml v1.6.0
