@@ -2138,6 +2138,61 @@ bar: *a
 	}
 }
 
+func TestGetFieldValueNonDecimalInts(t *testing.T) {
+	rn, err := Parse(`
+spec:
+  dec: 42
+  hex: 0x2a
+  negHex: -0x2a
+  octal: 0o52
+  legacyOctal: 052
+  binary: 0b101010
+  underscore: 1_000
+  quotedHex: "0x2a"
+  quotedOctal: "052"
+`)
+	if err != nil {
+		t.Fatalf("unexpected yaml parse error: %v", err)
+	}
+
+	parentVal, err := rn.GetFieldValue("spec")
+	if err != nil {
+		t.Fatalf("error getting parent mapping: %v", err)
+	}
+	parentMap, ok := parentVal.(map[string]interface{})
+	if !ok {
+		t.Fatalf("expected map[string]interface{}, got %T", parentVal)
+	}
+
+	cases := []struct {
+		field    string
+		expected interface{}
+	}{
+		{"dec", 42},
+		{"hex", 42},
+		{"negHex", -42},
+		{"octal", 42},
+		{"legacyOctal", 42},
+		{"binary", 42},
+		{"underscore", 1000},
+		{"quotedHex", "0x2a"},
+		{"quotedOctal", "052"},
+	}
+
+	for _, tc := range cases {
+		actual, err := rn.GetFieldValue("spec." + tc.field)
+		if err != nil {
+			t.Fatalf("GetFieldValue(spec.%s) returned unexpected error: %v", tc.field, err)
+		}
+		if actual != tc.expected {
+			t.Fatalf("GetFieldValue(spec.%s) = %#v (%T), want %#v (%T)", tc.field, actual, actual, tc.expected, tc.expected)
+		}
+		if parentMap[tc.field] != actual {
+			t.Fatalf("GetFieldValue(spec.%s) = %#v (%T) disagrees with parent map value %#v (%T)", tc.field, actual, actual, parentMap[tc.field], parentMap[tc.field])
+		}
+	}
+}
+
 func TestGetString(t *testing.T) {
 	rn := NewRNode(nil)
 	if err := rn.UnmarshalJSON([]byte(deploymentBiggerJson)); err != nil {
