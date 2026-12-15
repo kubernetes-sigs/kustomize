@@ -59,6 +59,56 @@ spec:
         name: postgresdb
 `,
 		},
+		"create preserves source scalar type": {
+			input: `apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: local-config
+data:
+  ENV_TEST: "10"
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: test
+spec:
+  containers:
+  - image: alpine
+    name: test
+`,
+			replacements: `replacements:
+- source:
+    kind: ConfigMap
+    name: local-config
+    fieldPath: data.ENV_TEST
+  targets:
+  - select:
+      kind: Pod
+    fieldPaths:
+    - spec.containers.[name=test].env.[name=TEST].value
+    options:
+      create: true
+`,
+			expected: `apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: local-config
+data:
+  ENV_TEST: "10"
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: test
+spec:
+  containers:
+  - image: alpine
+    name: test
+    env:
+    - name: TEST
+      value: "10"
+`,
+		},
 		"complex type": {
 			input: `apiVersion: v1
 kind: Pod
@@ -2311,10 +2361,7 @@ spec:
     automountServiceAccountToken: true
 `,
 		},
-		// TODO: This is inconsistent with expectations; creating a numerical string would be
-		// expected, unless we had knowledge of the intended type of the field to be
-		// created.
-		"numerical string source -> integer creation": {
+		"numerical string source -> string creation": {
 			input: `apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -2364,8 +2411,8 @@ spec:
     name: myapp-container
     ports:
     - protocol: TCP
-      containerPort: 8080
-      name: 8080
+      containerPort: "8080"
+      name: "8080"
 `,
 		},
 		"integer source -> string target": {
