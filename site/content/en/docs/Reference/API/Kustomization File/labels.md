@@ -6,6 +6,10 @@ weight: 10
 description: >
     Add labels and optionally selectors to all resources.
 ---
+
+Replaces the deprecated [`commonLabels`]({{< ref "commonLabels.md" >}}) field:
+use `includeSelectors: true` for equivalent behavior.
+
 `apiVersion: kustomize.config.k8s.io/v1beta1`
 
 See the [Tasks section] for examples of how to use `labels`.
