@@ -9,14 +9,30 @@ steps:
       - "PROJECT_ID=$PROJECT_ID"
       - "_GIT_TAG=$_GIT_TAG"
       - "_PULL_BASE_REF=$_PULL_BASE_REF"
+  # QEMU for the arm64 stage.
+  - name: "gcr.io/cloud-builders/docker"
+    args:
+      - run
+      - --privileged
+      - --rm
+      - tonistiigi/binfmt:qemu-v10.2.3
+      - --install
+      - arm64
 # We need to use bash to configure the build date and version properly.
+# Multi-arch images can't be loaded locally, so buildx pushes them.
   - name: "gcr.io/cloud-builders/docker"
     entrypoint: /bin/bash
     args:
       - -c
       - >
+        docker buildx create --name multiarch --driver docker-container --use &&
         docker
+        buildx
         build
+        --platform
+        linux/amd64,linux/arm64
+        --provenance=false
+        --push
         -t
         gcr.io/$PROJECT_ID/kustomize:${_GIT_TAG}
         -t
@@ -28,10 +44,6 @@ steps:
         --build-arg
         DATE=$(date -u +%FT%TZ)
         .
-
-images:
-  - "gcr.io/$PROJECT_ID/kustomize:${_GIT_TAG}"
-  - "gcr.io/$PROJECT_ID/kustomize:latest"
 
 substitutions:
   # _GIT_TAG will be filled with a git-based tag for the image, of the form vYYYYMMDD-hash, and
