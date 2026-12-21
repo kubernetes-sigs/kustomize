@@ -6,6 +6,8 @@ package set
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	valtest_test "sigs.k8s.io/kustomize/api/testutils/valtest"
 	"sigs.k8s.io/kustomize/api/types"
 	"sigs.k8s.io/kustomize/kustomize/v5/commands/internal/kustfile"
@@ -151,4 +153,145 @@ func TestSetLabelExisting(t *testing.T) {
 	if err != nil {
 		t.Errorf("unexpected error: %v", err.Error())
 	}
+}
+
+func TestSetLabelIncludeTemplatesWithoutRequiredFlag(t *testing.T) {
+	fSys := filesys.MakeFsInMemory()
+	v := valtest_test.MakeHappyMapValidator(t)
+	cmd := newCmdSetLabel(fSys, v.Validator)
+	require.NoError(t, cmd.Flag("include-templates").Value.Set("true"))
+	err := cmd.RunE(cmd, []string{"new:label"})
+	v.VerifyNoCall()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "--without-selector flag must be specified for --include-templates to work")
+}
+
+func TestSetLabelWithoutSelector(t *testing.T) {
+	tests := []struct {
+		name             string
+		baseCommonLabels map[string]string
+		baseLabels       []types.Label
+		options          setLabelOptions
+		expectedCommon   map[string]string
+		expectedLabels   []types.Label
+	}{
+		{
+			name:       "set empty labels",
+			baseLabels: []types.Label{},
+			options: setLabelOptions{
+				labelsWithoutSelector: true,
+				metadata:              map[string]string{"new": "label"},
+			},
+			expectedLabels: []types.Label{
+				{
+					Pairs: map[string]string{"new": "label"},
+				},
+			},
+		},
+		{
+			name:       "set with includeTemplates",
+			baseLabels: []types.Label{},
+			options: setLabelOptions{
+				labelsWithoutSelector: true,
+				includeTemplates:      true,
+				metadata:              map[string]string{"new": "label"},
+			},
+			expectedLabels: []types.Label{
+				{
+					Pairs:            map[string]string{"new": "label"},
+					IncludeTemplates: true,
+				},
+			},
+		},
+		{
+			name: "overwrite existing label without error",
+			baseLabels: []types.Label{
+				{
+					Pairs: map[string]string{"key1": "old-value1"},
+				},
+			},
+			options: setLabelOptions{
+				labelsWithoutSelector: true,
+				metadata:              map[string]string{"key1": "new-value1", "key2": "value2"},
+			},
+			expectedLabels: []types.Label{
+				{
+					Pairs: map[string]string{"key1": "new-value1", "key2": "value2"},
+				},
+			},
+		},
+		{
+			name: "overwrite matching settings entry and preserve others",
+			baseLabels: []types.Label{
+				{
+					Pairs: map[string]string{"key": "old-value"},
+				},
+				{
+					IncludeTemplates: true,
+					Pairs:            map[string]string{"key": "old-value"},
+				},
+			},
+			options: setLabelOptions{
+				labelsWithoutSelector: true,
+				includeTemplates:      true,
+				metadata:              map[string]string{"key": "new-value"},
+			},
+			expectedLabels: []types.Label{
+				{
+					Pairs: map[string]string{"key": "old-value"},
+				},
+				{
+					IncludeTemplates: true,
+					Pairs:            map[string]string{"key": "new-value"},
+				},
+			},
+		},
+		{
+			name:             "moves key out of commonLabels when setting without selector",
+			baseCommonLabels: map[string]string{"key": "old-value", "other": "keep"},
+			options: setLabelOptions{
+				labelsWithoutSelector: true,
+				metadata:              map[string]string{"key": "new-value"},
+			},
+			expectedCommon: map[string]string{"other": "keep"},
+			expectedLabels: []types.Label{
+				{
+					Pairs: map[string]string{"key": "new-value"},
+				},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := makeKustomization(t)
+			m.CommonLabels = tt.baseCommonLabels
+			m.Labels = tt.baseLabels
+			require.NoError(t, tt.options.setLabels(m))
+			assert.Equal(t, tt.expectedCommon, m.CommonLabels)
+			assert.Equal(t, tt.expectedLabels, m.Labels)
+		})
+	}
+}
+
+func TestSetLabelWithoutSelectorCommand(t *testing.T) {
+	fSys := filesys.MakeFsInMemory()
+	testutils_test.WriteTestKustomization(fSys)
+	v := valtest_test.MakeHappyMapValidator(t)
+	cmd := newCmdSetLabel(fSys, v.Validator)
+	require.NoError(t, cmd.Flag("without-selector").Value.Set("true"))
+	require.NoError(t, cmd.Flag("include-templates").Value.Set("true"))
+	require.NoError(t, cmd.RunE(cmd, []string{"app:web", "env:prod"}))
+	v.VerifyCall()
+
+	kf, err := kustfile.NewKustomizationFile(fSys)
+	require.NoError(t, err)
+	m, err := kf.Read()
+	require.NoError(t, err)
+	assert.Equal(t, []types.Label{
+		{
+			Pairs:            map[string]string{"app": "web", "env": "prod"},
+			IncludeTemplates: true,
+		},
+	}, m.Labels)
 }
