@@ -52,8 +52,8 @@ func newCmdAddConfigMap(
 		util.FromFileFlag,
 		[]string{},
 		"Key file can be specified using its file path, in which case file basename will be used as configmap "+
-			"key, or optionally with a key and file path, in which case the given key will be used.  Specifying a "+
-			"directory will iterate each named file in the directory whose basename is a valid configmap key.")
+			"key, or optionally with a key and file path, in which case the given key will be used. "+
+			"Glob patterns such as --from-file='config/*' are expanded at edit time into explicit file sources; directories are not supported.")
 	cmd.Flags().StringArrayVar(
 		&flags.LiteralSources,
 		util.FromLiteralFlag,

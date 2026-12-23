@@ -17,9 +17,11 @@ type KvPairSources struct {
 	// path's basename. If they "key=" part is present,
 	// it becomes the key (replacing the basename).
 	// In either case, the value is the file contents.
-	// Specifying a directory will iterate each named
-	// file in the directory whose basename is a
-	// valid configmap key.
+	// Each path must identify a file; directories and
+	// glob patterns are not supported at build time.
+	// With the standalone kustomize CLI, use 'edit add configmap'
+	// or 'edit add secret' with --from-file='config/*' to expand a glob
+	// at edit time. kubectl does not expose these edit commands.
 	FileSources []string `json:"files,omitempty" yaml:"files,omitempty"`
 
 	// EnvSources is a list of file paths.
