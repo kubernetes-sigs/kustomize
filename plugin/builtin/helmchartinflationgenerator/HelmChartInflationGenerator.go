@@ -32,7 +32,8 @@ type plugin struct {
 	h *resmap.PluginHelpers
 	types.HelmGlobals
 	types.HelmChart
-	tmpDir string
+	DefaultResourceNamespace bool
+	tmpDir                   string
 }
 
 var KustomizePlugin plugin //nolint:gochecknoglobals
@@ -313,7 +314,7 @@ func (p *plugin) Generate() (rm resmap.ResMap, err error) {
 
 	rm, resMapErr := p.h.ResmapFactory().NewResMapFromBytes(stdout)
 	if resMapErr == nil {
-		if err := p.markHelmGeneratedResources(rm); err != nil {
+		if err := p.prepareHelmResources(rm); err != nil {
 			return nil, err
 		}
 		return rm, nil
@@ -331,7 +332,7 @@ func (p *plugin) Generate() (rm resmap.ResMap, err error) {
 		if err != nil {
 			return nil, fmt.Errorf("could not parse rnode slice into resource map: %w", err)
 		}
-		if err := p.markHelmGeneratedResources(rm); err != nil {
+		if err := p.prepareHelmResources(rm); err != nil {
 			return nil, err
 		}
 		return rm, nil
@@ -376,8 +377,15 @@ func (p *plugin) chartExistsLocally() (string, bool) {
 	return path, s.IsDir()
 }
 
-func (p *plugin) markHelmGeneratedResources(rm resmap.ResMap) error {
+func (p *plugin) prepareHelmResources(rm resmap.ResMap) error {
 	for _, r := range rm.Resources() {
+		// Helm exposes the release namespace to templates, but templates can omit
+		// metadata.namespace. Name references need the namespace before resolution.
+		if p.DefaultResourceNamespace && r.GetNamespace() == "" && !r.CurId().IsClusterScoped() {
+			if err := r.SetNamespace(p.Namespace); err != nil {
+				return err
+			}
+		}
 		if err := r.RNode.PipeE(kyaml.SetAnnotation(konfig.HelmGeneratedAnnotation, "true")); err != nil {
 			return fmt.Errorf("failed to set helm annotation: %w", err)
 		}
