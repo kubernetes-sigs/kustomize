@@ -18,7 +18,7 @@ We'll be editing an `Ingress` object:
 <!-- @ingress @testAgainstLatestRelease -->
 ```
 cat <<EOF >$DEMO_HOME/ingress.yaml
-apiVersion: networking.k8s.io/v1beta1
+apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: my-ingress
@@ -28,17 +28,26 @@ spec:
     http:
       paths:
       - path: /
+        pathType: Prefix
         backend:
-          serviceName: homepage
-          servicePort: 8888
+          service:
+            name: homepage
+            port:
+              number: 8888
       - path: /api
+        pathType: Prefix
         backend:
-          serviceName: my-api
-          servicePort: 7701
+          service:
+            name: my-api
+            port:
+              number: 7701
       - path: /test
+        pathType: Prefix
         backend:
-          serviceName: hello
-          servicePort: 7702
+          service:
+            name: hello
+            port:
+              number: 7702
 EOF
 ```
 
@@ -61,12 +70,13 @@ cat <<EOF >$DEMO_HOME/ingress_patch.json
    "value": "foo.bar.io"},
 
   {"op": "replace",
-   "path": "/spec/rules/0/http/paths/0/backend/servicePort",
+   "path": "/spec/rules/0/http/paths/0/backend/service/port/number",
    "value": 80},
 
   {"op": "add",
    "path": "/spec/rules/0/http/paths/1",
-   "value": { "path": "/healthz", "backend": {"servicePort":7700} }}
+   "value": { "path": "/healthz", "pathType": "Exact",
+              "backend": {"service": {"name": "health", "port": {"number": 7700}}} }}
 ]
 EOF
 ```
@@ -94,7 +104,7 @@ patches:
 - path: ingress_patch.json
   target:
     group: networking.k8s.io
-    version: v1beta1
+    version: v1
     kind: Ingress
     name: my-ingress
 EOF
@@ -104,7 +114,7 @@ Define the expected output:
 <!-- @expected @testAgainstLatestRelease -->
 ```
 cat <<EOF >$DEMO_HOME/out_expected.yaml
-apiVersion: networking.k8s.io/v1beta1
+apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: my-ingress
@@ -114,20 +124,33 @@ spec:
     http:
       paths:
       - backend:
-          serviceName: homepage
-          servicePort: 80
+          service:
+            name: homepage
+            port:
+              number: 80
         path: /
+        pathType: Prefix
       - backend:
-          servicePort: 7700
+          service:
+            name: health
+            port:
+              number: 7700
         path: /healthz
+        pathType: Exact
       - backend:
-          serviceName: my-api
-          servicePort: 7701
+          service:
+            name: my-api
+            port:
+              number: 7701
         path: /api
+        pathType: Prefix
       - backend:
-          serviceName: hello
-          servicePort: 7702
+          service:
+            name: hello
+            port:
+              number: 7702
         path: /test
+        pathType: Prefix
 EOF
 ```
 
@@ -154,9 +177,12 @@ cat <<EOF >$DEMO_HOME/ingress_patch.yaml
   path: /spec/rules/0/http/paths/-
   value:
     path: '/canada'
+    pathType: Prefix
     backend:
-      serviceName: hoser
-      servicePort: 7703
+      service:
+        name: hoser
+        port:
+          number: 7703
 EOF
 ```
 
@@ -168,7 +194,7 @@ cat <<EOF >>$DEMO_HOME/kustomization.yaml
 - path: ingress_patch.yaml
   target:
     group: networking.k8s.io
-    version: v1beta1
+    version: v1
     kind: Ingress
     name: my-ingress
 EOF
@@ -179,13 +205,19 @@ We expect the following at the end of the output:
 ```
 cat <<EOF >$DEMO_HOME/out_expected.yaml
       - backend:
-          serviceName: hello
-          servicePort: 7702
+          service:
+            name: hello
+            port:
+              number: 7702
         path: /test
+        pathType: Prefix
       - backend:
-          serviceName: hoser
-          servicePort: 7703
+          service:
+            name: hoser
+            port:
+              number: 7703
         path: /canada
+        pathType: Prefix
 EOF
 ```
 
@@ -193,7 +225,7 @@ Try it:
 
 <!-- @runIt @testAgainstLatestRelease -->
 ```
-kustomize build $DEMO_HOME | tail -n 8 |\
+kustomize build $DEMO_HOME | tail -n 14 |\
     diff  $DEMO_HOME/out_expected.yaml -
 ```
 

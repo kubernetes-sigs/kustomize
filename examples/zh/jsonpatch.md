@@ -16,7 +16,7 @@ resources:
 EOF
 
 cat <<EOF >$DEMO_HOME/ingress.yaml
-apiVersion: networking.k8s.io/v1beta1
+apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: my-ingress
@@ -25,23 +25,27 @@ spec:
   - host: foo.bar.com
     http:
       paths:
-      - backend:
-          serviceName: my-api
-          servicePort: 80
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: my-api
+            port:
+              number: 80
 EOF
 ```
 
 定义一个JSON patch文件，以更新`Ingress`对象的2个字段:
 
 - 把 host 从 `foo.bar.com` 改为 `foo.bar.io`
-- 把 servicePort 从 `80` 改为 `8080`
+- 把 `service.port.number` 从 `80` 改为 `8080`
 
 <!-- @addJsonPatch @testAgainstLatestRelease -->
 ```bash
 cat <<EOF >$DEMO_HOME/ingress_patch.json
 [
   {"op": "replace", "path": "/spec/rules/0/host", "value": "foo.bar.io"},
-  {"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/servicePort", "value": 8080}
+  {"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service/port/number", "value": 8080}
 ]
 EOF
 ```
@@ -59,9 +63,12 @@ cat <<EOF >$DEMO_HOME/ingress_patch.yaml
   path: /spec/rules/0/http/paths/-
   value:
     path: '/test'
+    pathType: Prefix
     backend:
-      serviceName: my-test
-      servicePort: 8081
+      service:
+        name: my-test
+        port:
+          number: 8081
 EOF
 ```
 
@@ -73,7 +80,7 @@ cat <<EOF >>$DEMO_HOME/kustomization.yaml
 patchesJson6902:
 - target:
     group: networking.k8s.io
-    version: v1beta1
+    version: v1
     kind: Ingress
     name: my-ingress
   path: ingress_patch.json
@@ -89,13 +96,13 @@ test 1 == \
   echo $?
 ```
 
-运行 `kustomize build $DEMO_HOME`, 在输出那里确认 servicePort 已经被正确更新.
+运行 `kustomize build $DEMO_HOME`, 在输出那里确认 `service.port.number` 已经被正确更新.
 
 <!-- @confirmServicePort @testAgainstLatestRelease -->
 
 ```bash
 test 1 == \
-  $(kustomize build $DEMO_HOME | grep "servicePort: 8080" | wc -l); \
+  $(kustomize build $DEMO_HOME | grep "number: 8080" | wc -l); \
   echo $?
 ```
 
@@ -107,7 +114,7 @@ cat <<EOF >>$DEMO_HOME/kustomization.yaml
 patchesJson6902:
 - target:
     group: networking.k8s.io
-    version: v1beta1
+    version: v1
     kind: Ingress
     name: my-ingress
   path: ingress_patch.yaml
