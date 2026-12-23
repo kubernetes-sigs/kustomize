@@ -249,6 +249,11 @@ func setFieldValue(options *types.FieldOptions, targetField *yaml.RNode, value *
 
 	if targetField.YNode().Kind == yaml.ScalarNode {
 		// For scalar, only copy the value (leave any type intact to auto-convert int->string or string->int)
+		// A field created by PathMatcher has no tag yet; preserve the source tag so
+		// an implicit value like "10" remains a string when the field is created.
+		if targetField.YNode().Tag == "" {
+			targetField.YNode().Tag = value.YNode().Tag
+		}
 		targetField.YNode().Value = value.YNode().Value
 	} else {
 		targetField.SetYNode(value.YNode())
