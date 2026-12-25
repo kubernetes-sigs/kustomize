@@ -43,6 +43,34 @@ func TestMerge(t *testing.T) {
 	}
 }
 
+// A quoted string in the destination must not make an integer from the
+// source render as a quoted string (e.g. IntOrString fields such as
+// maxUnavailable patched from '6%' to 3).
+func TestMergeQuotedStringToInt(t *testing.T) {
+	actual, err := MergeStrings(
+		"maxUnavailable: 3\n",
+		"maxUnavailable: '6%'\n",
+		false, yaml.MergeOptions{})
+	assert.NoError(t, err)
+	assert.Equal(t, "maxUnavailable: 3\n", actual)
+
+	// The reverse keeps the string quoted, and a string replacing a
+	// quoted string keeps the destination quoting style.
+	actual, err = MergeStrings(
+		"maxUnavailable: '6%'\n",
+		"maxUnavailable: 3\n",
+		false, yaml.MergeOptions{})
+	assert.NoError(t, err)
+	assert.Equal(t, "maxUnavailable: '6%'\n", actual)
+
+	actual, err = MergeStrings(
+		"maxUnavailable: 25%\n",
+		"maxUnavailable: '6%'\n",
+		false, yaml.MergeOptions{})
+	assert.NoError(t, err)
+	assert.Equal(t, "maxUnavailable: '25%'\n", actual)
+}
+
 type testCase struct {
 	description  string
 	source       string
