@@ -695,6 +695,19 @@ type FieldSetter struct {
 	AppendKeyStyle Style `yaml:"appendKeyStyle,omitempty"`
 }
 
+// inheritStyle returns the style a replacement value should take from the
+// node it replaces. Quoted, literal and folded styles are only meaningful
+// for strings, so they must not be carried onto a value of a different
+// type: replacing a quoted string such as '6%' with the integer 3 would
+// otherwise render as the string '3'. The same applies when the kind
+// changes, e.g. a scalar replaced by a mapping.
+func inheritStyle(value, existing *yaml.Node) yaml.Style {
+	if value.Kind != existing.Kind || value.Tag != existing.Tag {
+		return value.Style
+	}
+	return existing.Style
+}
+
 func (s FieldSetter) Filter(rn *RNode) (*RNode, error) {
 	if s.StringValue != "" && s.Value == nil {
 		s.Value = NewScalarRNode(s.StringValue)
@@ -717,7 +730,7 @@ func (s FieldSetter) Filter(rn *RNode) (*RNode, error) {
 		// or we want to override it
 		if !s.OverrideStyle || s.Value.YNode().Style == 0 {
 			// keep the original style if it exists
-			s.Value.YNode().Style = rn.YNode().Style
+			s.Value.YNode().Style = inheritStyle(s.Value.YNode(), rn.YNode())
 		}
 		rn.SetYNode(s.Value.YNode())
 		return rn, nil
@@ -743,7 +756,7 @@ func (s FieldSetter) Filter(rn *RNode) (*RNode, error) {
 		// or we want to override it
 		if !s.OverrideStyle || field.YNode().Style == 0 {
 			// keep the original style if it exists
-			s.Value.YNode().Style = field.YNode().Style
+			s.Value.YNode().Style = inheritStyle(s.Value.YNode(), field.YNode())
 		}
 		// need to def ref the Node since field is ephemeral
 		field.SetYNode(s.Value.YNode())
