@@ -4,12 +4,14 @@
 package set
 
 import (
+	"io"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	valtest_test "sigs.k8s.io/kustomize/api/testutils/valtest"
 	"sigs.k8s.io/kustomize/api/types"
+	"sigs.k8s.io/kustomize/kustomize/v5/commands/edit/fix"
 	"sigs.k8s.io/kustomize/kustomize/v5/commands/internal/kustfile"
 	testutils_test "sigs.k8s.io/kustomize/kustomize/v5/commands/internal/testutils"
 	"sigs.k8s.io/kustomize/kyaml/filesys"
@@ -260,6 +262,38 @@ func TestSetLabelWithoutSelector(t *testing.T) {
 				},
 			},
 		},
+		{
+			name: "moves key out of labels when setting with selector",
+			baseLabels: []types.Label{
+				{
+					Pairs: map[string]string{"key": "old-value", "owner": "platform"},
+				},
+			},
+			options: setLabelOptions{
+				labelsWithoutSelector: false,
+				metadata:              map[string]string{"key": "new-value"},
+			},
+			expectedCommon: map[string]string{"key": "new-value"},
+			expectedLabels: []types.Label{
+				{
+					Pairs: map[string]string{"owner": "platform"},
+				},
+			},
+		},
+		{
+			name: "drops empty labels entry when last key moves to commonLabels",
+			baseLabels: []types.Label{
+				{
+					Pairs: map[string]string{"key": "old-value"},
+				},
+			},
+			options: setLabelOptions{
+				labelsWithoutSelector: false,
+				metadata:              map[string]string{"key": "new-value"},
+			},
+			expectedCommon: map[string]string{"key": "new-value"},
+			expectedLabels: nil,
+		},
 	}
 
 	for _, tt := range tests {
@@ -294,4 +328,94 @@ func TestSetLabelWithoutSelectorCommand(t *testing.T) {
 			IncludeTemplates: true,
 		},
 	}, m.Labels)
+}
+
+func TestSetLabelSelectorToggleOrderAndFix(t *testing.T) {
+	runSetLabel := func(t *testing.T, fSys filesys.FileSystem, args []string, withoutSelector bool) {
+		t.Helper()
+		v := valtest_test.MakeHappyMapValidator(t)
+		cmd := newCmdSetLabel(fSys, v.Validator)
+		if withoutSelector {
+			require.NoError(t, cmd.Flag("without-selector").Value.Set("true"))
+		}
+		require.NoError(t, cmd.RunE(cmd, args))
+		v.VerifyCall()
+	}
+
+	t.Run("without-selector then default then fix", func(t *testing.T) {
+		fSys := filesys.MakeFsInMemory()
+		testutils_test.WriteTestKustomization(fSys)
+
+		runSetLabel(t, fSys, []string{"owner:platform"}, true)
+		runSetLabel(t, fSys, []string{"environment:dev"}, true)
+		runSetLabel(t, fSys, []string{"environment:prod"}, false)
+
+		fixCmd := fix.NewCmdFix(fSys, io.Discard)
+		require.NoError(t, fixCmd.RunE(fixCmd, nil))
+
+		kf, err := kustfile.NewKustomizationFile(fSys)
+		require.NoError(t, err)
+		m, err := kf.Read()
+		require.NoError(t, err)
+		assert.Nil(t, m.CommonLabels)
+		assert.Equal(t, []types.Label{
+			{
+				Pairs: map[string]string{"owner": "platform"},
+			},
+			{
+				Pairs:            map[string]string{"app": "helloworld", "environment": "prod"},
+				IncludeSelectors: true,
+			},
+		}, m.Labels)
+	})
+
+	t.Run("default then without-selector then fix", func(t *testing.T) {
+		fSys := filesys.MakeFsInMemory()
+		testutils_test.WriteTestKustomization(fSys)
+
+		runSetLabel(t, fSys, []string{"owner:platform"}, true)
+		runSetLabel(t, fSys, []string{"environment:prod"}, false)
+		runSetLabel(t, fSys, []string{"environment:dev"}, true)
+
+		fixCmd := fix.NewCmdFix(fSys, io.Discard)
+		require.NoError(t, fixCmd.RunE(fixCmd, nil))
+
+		kf, err := kustfile.NewKustomizationFile(fSys)
+		require.NoError(t, err)
+		m, err := kf.Read()
+		require.NoError(t, err)
+		assert.Nil(t, m.CommonLabels)
+		assert.Equal(t, []types.Label{
+			{
+				Pairs: map[string]string{"owner": "platform", "environment": "dev"},
+			},
+			{
+				Pairs:            map[string]string{"app": "helloworld"},
+				IncludeSelectors: true,
+			},
+		}, m.Labels)
+	})
+
+	t.Run("minimal kustomization without-selector then default then fix", func(t *testing.T) {
+		fSys := filesys.MakeFsInMemory()
+		testutils_test.WriteTestKustomizationWith(fSys, []byte("apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\n"))
+
+		runSetLabel(t, fSys, []string{"environment:dev"}, true)
+		runSetLabel(t, fSys, []string{"environment:prod"}, false)
+
+		fixCmd := fix.NewCmdFix(fSys, io.Discard)
+		require.NoError(t, fixCmd.RunE(fixCmd, nil))
+
+		kf, err := kustfile.NewKustomizationFile(fSys)
+		require.NoError(t, err)
+		m, err := kf.Read()
+		require.NoError(t, err)
+		assert.Nil(t, m.CommonLabels)
+		assert.Equal(t, []types.Label{
+			{
+				Pairs:            map[string]string{"environment": "prod"},
+				IncludeSelectors: true,
+			},
+		}, m.Labels)
+	})
 }

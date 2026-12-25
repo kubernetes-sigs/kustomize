@@ -88,10 +88,36 @@ func (o *setLabelOptions) setLabels(m *types.Kustomization) error {
 	if o.labelsWithoutSelector {
 		return o.writeToLabels(m)
 	}
+	o.removeKeysFromLabels(m)
 	if m.CommonLabels == nil {
 		m.CommonLabels = make(map[string]string)
 	}
 	return o.writeToMap(m.CommonLabels)
+}
+
+func (o *setLabelOptions) removeKeysFromLabels(m *types.Kustomization) {
+	if len(m.Labels) == 0 {
+		return
+	}
+	filtered := m.Labels[:0]
+	for _, ml := range m.Labels {
+		removed := false
+		for k := range o.metadata {
+			if _, ok := ml.Pairs[k]; ok {
+				delete(ml.Pairs, k)
+				removed = true
+			}
+		}
+		if removed && len(ml.Pairs) == 0 {
+			continue
+		}
+		filtered = append(filtered, ml)
+	}
+	if len(filtered) == 0 {
+		m.Labels = nil
+		return
+	}
+	m.Labels = filtered
 }
 
 func (o *setLabelOptions) writeToMap(m map[string]string) error {
