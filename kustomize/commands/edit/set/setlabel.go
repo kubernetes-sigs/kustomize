@@ -15,17 +15,19 @@ import (
 )
 
 type setLabelOptions struct {
-	metadata     map[string]string
-	mapValidator func(map[string]string) error
+	metadata              map[string]string
+	mapValidator          func(map[string]string) error
+	labelsWithoutSelector bool
+	includeTemplates      bool
 }
 
-// newCmdSetLabel sets one or more commonLabels to the kustomization file.
+// newCmdSetLabel sets one or more labels in the kustomization file.
 func newCmdSetLabel(fSys filesys.FileSystem, v func(map[string]string) error) *cobra.Command {
 	var o setLabelOptions
 	o.mapValidator = v
 	cmd := &cobra.Command{
 		Use: "label",
-		Short: "Sets one or more commonLabels in " +
+		Short: "Sets one or more labels in " +
 			konfig.DefaultKustomizationFileName(),
 		Example: `
 		set label {labelKey1:labelValue1} {labelKey2:labelValue2}`,
@@ -33,6 +35,12 @@ func newCmdSetLabel(fSys filesys.FileSystem, v func(map[string]string) error) *c
 			return o.runE(args, fSys, o.setLabels)
 		},
 	}
+	cmd.Flags().BoolVar(&o.labelsWithoutSelector, "without-selector", false,
+		"set labels without selector",
+	)
+	cmd.Flags().BoolVar(&o.includeTemplates, "include-templates", false,
+		"include labels in templates (requires --without-selector)",
+	)
 	return cmd
 }
 
@@ -62,6 +70,9 @@ func (o *setLabelOptions) validateAndParse(args []string) error {
 	if len(args) < 1 {
 		return fmt.Errorf("must specify label")
 	}
+	if !o.labelsWithoutSelector && o.includeTemplates {
+		return fmt.Errorf("--without-selector flag must be specified for --include-templates to work")
+	}
 	m, err := util.ConvertSliceToMap(args, "label")
 	if err != nil {
 		return err
@@ -74,10 +85,39 @@ func (o *setLabelOptions) validateAndParse(args []string) error {
 }
 
 func (o *setLabelOptions) setLabels(m *types.Kustomization) error {
+	if o.labelsWithoutSelector {
+		return o.writeToLabels(m)
+	}
+	o.removeKeysFromLabels(m)
 	if m.CommonLabels == nil {
 		m.CommonLabels = make(map[string]string)
 	}
 	return o.writeToMap(m.CommonLabels)
+}
+
+func (o *setLabelOptions) removeKeysFromLabels(m *types.Kustomization) {
+	if len(m.Labels) == 0 {
+		return
+	}
+	filtered := m.Labels[:0]
+	for _, ml := range m.Labels {
+		removed := false
+		for k := range o.metadata {
+			if _, ok := ml.Pairs[k]; ok {
+				delete(ml.Pairs, k)
+				removed = true
+			}
+		}
+		if removed && len(ml.Pairs) == 0 {
+			continue
+		}
+		filtered = append(filtered, ml)
+	}
+	if len(filtered) == 0 {
+		m.Labels = nil
+		return
+	}
+	m.Labels = filtered
 }
 
 func (o *setLabelOptions) writeToMap(m map[string]string) error {
@@ -85,4 +125,61 @@ func (o *setLabelOptions) writeToMap(m map[string]string) error {
 		m[k] = v
 	}
 	return nil
+}
+
+func (o *setLabelOptions) writeToLabels(m *types.Kustomization) error {
+	lbl := types.Label{
+		Pairs:            make(map[string]string),
+		IncludeSelectors: false,
+		IncludeTemplates: o.includeTemplates,
+	}
+	for k, v := range o.metadata {
+		if m.CommonLabels != nil {
+			delete(m.CommonLabels, k)
+		}
+		if i, ok := o.findLabelKeyIndex(m, lbl, k); ok {
+			m.Labels[i].Pairs[k] = v
+			continue
+		}
+		if i, ok := o.findLabelIndex(m, lbl); ok {
+			if m.Labels[i].Pairs == nil {
+				m.Labels[i].Pairs = make(map[string]string)
+			}
+			m.Labels[i].Pairs[k] = v
+			continue
+		}
+		lbl.Pairs[k] = v
+		m.Labels = append(m.Labels, lbl)
+	}
+	if len(m.CommonLabels) == 0 {
+		m.CommonLabels = nil
+	}
+	return nil
+}
+
+func (o *setLabelOptions) matchLabelSettings(existing, target types.Label) bool {
+	return existing.IncludeSelectors == target.IncludeSelectors &&
+		existing.IncludeTemplates == target.IncludeTemplates &&
+		!existing.IncludeVolumeClaimTemplates &&
+		len(existing.FieldSpecs) == 0
+}
+
+func (o *setLabelOptions) findLabelIndex(m *types.Kustomization, lbl types.Label) (int, bool) {
+	for i, ml := range m.Labels {
+		if o.matchLabelSettings(ml, lbl) {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+func (o *setLabelOptions) findLabelKeyIndex(m *types.Kustomization, lbl types.Label, key string) (int, bool) {
+	for i, ml := range m.Labels {
+		if o.matchLabelSettings(ml, lbl) {
+			if _, ok := ml.Pairs[key]; ok {
+				return i, true
+			}
+		}
+	}
+	return 0, false
 }
