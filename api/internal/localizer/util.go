@@ -152,7 +152,7 @@ func locFilePath(fileURL string) string {
 	// Raw github urls are the only type of file urls kustomize officially accepts.
 	// In this case, the path already consists of org, repo, version, and path in repo, in order,
 	// so we can use it as is.
-	return filepath.Join(LocalizeDir, u.Hostname(), path)
+	return filepath.Join(LocalizeDir, sanitizePathSegment(u.Hostname()), sanitizeRelPath(path))
 }
 
 // locRootPath returns the relative localized path of the validated root url rootURL, where the local copy of its repo
@@ -183,10 +183,10 @@ func locRootPath(rootURL, repoDir string, root filesys.ConfirmedDir, fSys filesy
 	// However, like git, we clean dot-segments from RepoPath.
 	// Git does not allow ref value to contain dot-segments.
 	return filepath.Join(LocalizeDir,
-		host,
-		filepath.Join(string(filepath.Separator), filepath.FromSlash(localRepoPath)),
-		filepath.FromSlash(repoSpec.Ref),
-		inRepo), nil
+		sanitizePathSegment(host),
+		filepath.Join(string(filepath.Separator), sanitizeRelPath(localRepoPath)),
+		sanitizeRelPath(repoSpec.Ref),
+		sanitizeRelPath(inRepo)), nil
 }
 
 // parseHost returns the localize directory path corresponding to repoSpec.Host
@@ -219,4 +219,35 @@ func parseHost(repoSpec *git.RepoSpec) (string, error) {
 	}
 	// strip scheme, userinfo, port, and any trailing slashes.
 	return u.Hostname(), nil
+}
+
+func sanitizePathSegment(seg string) string {
+	if seg == "" || seg == "." || seg == ".." {
+		return seg
+	}
+	replacer := strings.NewReplacer(
+		":", "_",
+		"*", "_",
+		"?", "_",
+		"\"", "_",
+		"<", "_",
+		">", "_",
+		"|", "_",
+	)
+	out := replacer.Replace(seg)
+	if strings.TrimRight(out, ". ") == "" {
+		return "_dots_"
+	}
+	return out
+}
+
+func sanitizeRelPath(rel string) string {
+	if rel == "" {
+		return rel
+	}
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	for i, p := range parts {
+		parts[i] = sanitizePathSegment(p)
+	}
+	return filepath.FromSlash(strings.Join(parts, "/"))
 }
