@@ -11,7 +11,9 @@ import (
 
 	"sigs.k8s.io/kustomize/api/internal/plugins/builtinconfig"
 	"sigs.k8s.io/kustomize/api/resmap"
+	"sigs.k8s.io/kustomize/api/resource"
 	"sigs.k8s.io/kustomize/api/types"
+	"sigs.k8s.io/kustomize/kyaml/errors"
 	"sigs.k8s.io/kustomize/kyaml/resid"
 )
 
@@ -167,6 +169,37 @@ func (ra *ResAccumulator) FixBackReferences() (err error) {
 	}
 	return ra.Transform(
 		newNameReferenceTransformer(ra.tConfig.NameReference))
+}
+
+// RefreshIdentityCopies updates fields that replacements filled with the name or
+// namespace of a resource, given that those may have changed since.
+func (ra *ResAccumulator) RefreshIdentityCopies() error {
+	for _, target := range ra.resMap.Resources() {
+		err := target.RefreshIdentityCopies(func(c resource.IdentityCopy) *resource.Resource {
+			matches := ra.resMap.GetMatchingResourcesByAnyId(c.Source.Equals)
+			if len(matches) > 1 {
+				// Variants of one base share their original ids, so narrow it down
+				// the way name references do.
+				subset, err := ra.resMap.SubsetThatCouldBeReferencedByResource(target)
+				if err != nil {
+					return nil
+				}
+				matches = slices.DeleteFunc(
+					subset.GetMatchingResourcesByAnyId(c.Source.Equals),
+					func(r *resource.Resource) bool {
+						return !target.PrefixesSuffixesEquals(r, false)
+					})
+			}
+			if len(matches) != 1 {
+				return nil
+			}
+			return matches[0]
+		})
+		if err != nil {
+			return errors.WrapPrefixf(err, "refreshing replaced fields of %s", target.CurId())
+		}
+	}
+	return nil
 }
 
 // Intersection drops the resources which "other" does not have.

@@ -6,6 +6,8 @@ package replacement
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 
 	"sigs.k8s.io/kustomize/api/internal/utils"
@@ -18,6 +20,10 @@ import (
 
 type Filter struct {
 	Replacements []types.Replacement `json:"replacements,omitempty" yaml:"replacements,omitempty"`
+
+	// OnIdentityCopy, if set, is called for each target field that received a
+	// source's name or namespace, since those can still change later in the build.
+	OnIdentityCopy func(target *yaml.RNode, c resource.IdentityCopy) `json:"-" yaml:"-"`
 }
 
 // Filter replaces values of targets with values from sources
@@ -30,12 +36,92 @@ func (f Filter) Filter(nodes []*yaml.RNode) ([]*yaml.RNode, error) {
 		if err != nil {
 			return nil, err
 		}
-		nodes, err = applyReplacement(nodes, value, r.Targets)
+		onCopy, err := f.identityCopyRecorder(nodes, r.Source)
+		if err != nil {
+			return nil, err
+		}
+		nodes, err = applyReplacement(nodes, value, r.Targets, onCopy)
 		if err != nil {
 			return nil, err
 		}
 	}
 	return nodes, nil
+}
+
+// fieldCopyFunc is told about a scalar target field right after it was set.
+type fieldCopyFunc func(target, field *yaml.RNode, value string, options *types.FieldOptions)
+
+// identityCopyRecorder returns a function reporting copies of the source's name
+// or namespace to OnIdentityCopy, or nil if there is nothing to report.
+func (f Filter) identityCopyRecorder(
+	nodes []*yaml.RNode, s *types.SourceSelector) (fieldCopyFunc, error) {
+	if f.OnIdentityCopy == nil || s == nil ||
+		(s.Options != nil && s.Options.Delimiter != "") ||
+		(s.FieldPath != "metadata.name" && s.FieldPath != "metadata.namespace") {
+		return nil, nil
+	}
+	source, err := selectSourceNode(nodes, s)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := utils.MakeResIds(source)
+	if err != nil {
+		return nil, fmt.Errorf("error getting node IDs: %w", err)
+	}
+	return func(target, field *yaml.RNode, value string, options *types.FieldOptions) {
+		path := pathTo(target.YNode(), field.YNode())
+		// The target's own identity must not change after hashes are added.
+		if path == nil || slices.Equal(path, []string{"metadata", "name"}) ||
+			slices.Equal(path, []string{"metadata", "namespace"}) {
+			return
+		}
+		c := resource.IdentityCopy{
+			Source:      ids[0],
+			IsNamespace: s.FieldPath == "metadata.namespace",
+			Value:       value,
+			Path:        path,
+		}
+		if options != nil && options.Delimiter != "" {
+			c.Delimiter = options.Delimiter
+			last := len(strings.Split(field.YNode().Value, c.Delimiter)) - 1
+			c.Index = min(max(options.Index, 0), last)
+		}
+		f.OnIdentityCopy(target, c)
+	}, nil
+}
+
+// pathTo returns the path from root to the given node, or nil if it isn't there.
+// List elements are identified by name where possible, as patches can move them.
+func pathTo(root, node *yaml.Node) []string {
+	if root.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(root.Content); i += 2 {
+			if p := pathToChild(root.Content[i].Value, root.Content[i+1], node); p != nil {
+				return p
+			}
+		}
+	}
+	if root.Kind == yaml.SequenceNode {
+		for i, e := range root.Content {
+			step := strconv.Itoa(i)
+			if name := yaml.NewRNode(e).Field(yaml.NameField); e.Kind == yaml.MappingNode && !name.IsNilOrEmpty() {
+				step = "[name=" + yaml.GetValue(name.Value) + "]"
+			}
+			if p := pathToChild(step, e, node); p != nil {
+				return p
+			}
+		}
+	}
+	return nil
+}
+
+func pathToChild(step string, child, node *yaml.Node) []string {
+	if child == node {
+		return []string{step}
+	}
+	if p := pathTo(child, node); p != nil {
+		return append([]string{step}, p...)
+	}
+	return nil
 }
 
 func getReplacement(nodes []*yaml.RNode, r *types.Replacement) (*yaml.RNode, error) {
@@ -109,7 +195,7 @@ func getRefinedValue(options *types.FieldOptions, rn *yaml.RNode) (*yaml.RNode, 
 	return n, nil
 }
 
-func applyReplacement(nodes []*yaml.RNode, value *yaml.RNode, targetSelectors []*types.TargetSelector) ([]*yaml.RNode, error) {
+func applyReplacement(nodes []*yaml.RNode, value *yaml.RNode, targetSelectors []*types.TargetSelector, onCopy fieldCopyFunc) ([]*yaml.RNode, error) {
 	for _, selector := range targetSelectors {
 		if selector.Select == nil {
 			return nil, errors.Errorf("target must specify resources to select")
@@ -143,7 +229,7 @@ func applyReplacement(nodes []*yaml.RNode, value *yaml.RNode, targetSelectors []
 			// filter targets by matching resource IDs
 			for _, id := range ids {
 				if tsr.Selects(id) {
-					err := copyValueToTarget(possibleTarget, value, selector)
+					err := copyValueToTarget(possibleTarget, value, selector, onCopy)
 					if err != nil {
 						return nil, err
 					}
@@ -183,7 +269,7 @@ func matchesAnnoAndLabelSelector(n *yaml.RNode, selector *types.Selector) (bool,
 	return annoMatch && labelMatch, nil
 }
 
-func copyValueToTarget(target *yaml.RNode, value *yaml.RNode, selector *types.TargetSelector) error {
+func copyValueToTarget(target *yaml.RNode, value *yaml.RNode, selector *types.TargetSelector, onCopy fieldCopyFunc) error {
 	for _, fp := range selector.FieldPaths {
 		createKind := yaml.Kind(0) // do not create
 		if selector.Options != nil && selector.Options.Create {
@@ -214,6 +300,9 @@ func copyValueToTarget(target *yaml.RNode, value *yaml.RNode, selector *types.Ta
 		for _, t := range targetFields {
 			if err := setFieldValue(selector.Options, t, value); err != nil {
 				return fmt.Errorf("%w", err)
+			}
+			if onCopy != nil {
+				onCopy(target, t, yaml.GetValue(value), selector.Options)
 			}
 		}
 	}
