@@ -55,34 +55,36 @@ func NewSelectorRegex(s *Selector) (*SelectorRegex, error) {
 	sr := new(SelectorRegex)
 	var err error
 	sr.selector = s
-	sr.groupRegex, err = regexp.Compile(anchorRegex(s.Gvk.Group))
+	sr.groupRegex, err = compileSelectorRegex(s.Gvk.Group)
 	if err != nil {
 		return nil, err
 	}
-	sr.versionRegex, err = regexp.Compile(anchorRegex(s.Gvk.Version))
+	sr.versionRegex, err = compileSelectorRegex(s.Gvk.Version)
 	if err != nil {
 		return nil, err
 	}
-	sr.kindRegex, err = regexp.Compile(anchorRegex(s.Gvk.Kind))
+	sr.kindRegex, err = compileSelectorRegex(s.Gvk.Kind)
 	if err != nil {
 		return nil, err
 	}
-	sr.nameRegex, err = regexp.Compile(anchorRegex(s.Name))
+	sr.nameRegex, err = compileSelectorRegex(s.Name)
 	if err != nil {
 		return nil, err
 	}
-	sr.namespaceRegex, err = regexp.Compile(anchorRegex(s.Namespace))
+	sr.namespaceRegex, err = compileSelectorRegex(s.Namespace)
 	if err != nil {
 		return nil, err
 	}
 	return sr, nil
 }
 
-func anchorRegex(pattern string) string {
+var emptySelectorRegex = regexp.MustCompile("")
+
+func compileSelectorRegex(pattern string) (*regexp.Regexp, error) {
 	if pattern == "" {
-		return pattern
+		return emptySelectorRegex, nil
 	}
-	return "^(?:" + pattern + ")$"
+	return regexp.Compile("^(?:" + pattern + ")$")
 }
 
 // MatchGvk return true if gvk can be matched by s.
