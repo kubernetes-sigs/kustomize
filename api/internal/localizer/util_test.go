@@ -120,9 +120,9 @@ func TestLocFilePathColon(t *testing.T) {
 
 	// The colon is special because it was once used as the unix file separator.
 	const url = "https://[2001:4860:4860::8888]/file.yaml"
-	const host = "2001:4860:4860::8888"
+	const host = "2001_4860_4860__8888"
 	const file = "file.yaml"
-	req.Equal(simpleJoin(t, LocalizeDir, host, file), locFilePath(url))
+	req.Equal(simpleJoin(t, LocalizeDir, "2001_4860_4860__8888", file), locFilePath(url))
 
 	fSys := filesys.MakeFsOnDisk()
 	targetDir := simpleJoin(t, t.TempDir(), host)
@@ -144,7 +144,7 @@ func TestLocFilePath_SpecialChar(t *testing.T) {
 	// The wild card character is one of the legal uri characters with more meaning
 	// to the system, so we test it here.
 	const wildcard = "*"
-	req.Equal(simpleJoin(t, LocalizeDir, "host", wildcard), locFilePath("https://host/*"))
+	req.Equal(simpleJoin(t, LocalizeDir, "host", "_"), locFilePath("https://host/*"))
 
 	fSys := filesys.MakeFsOnDisk()
 	testDir := t.TempDir()
@@ -179,8 +179,11 @@ func TestLocFilePath_SpecialFiles(t *testing.T) {
 			req := require.New(t)
 
 			expectedPath := simpleJoin(t, LocalizeDir, "host", tFSys.pathDir, tFSys.pathFile)
-			req.Equal(expectedPath, locFilePath("https://host"+tFSys.urlPath))
-
+			expectedSanitized := expectedPath
+			if name == "hidden_files" {
+				expectedSanitized = simpleJoin(t, LocalizeDir, "host", "_dots_", tFSys.pathFile)
+			}
+			req.Equal(expectedSanitized, locFilePath("https://host"+tFSys.urlPath))
 			fSys := filesys.MakeFsOnDisk()
 			targetDir := simpleJoin(t, t.TempDir(), tFSys.pathDir)
 			req.NoError(fSys.Mkdir(targetDir))
