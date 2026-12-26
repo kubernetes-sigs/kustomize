@@ -10,7 +10,9 @@ import (
 
 	"sigs.k8s.io/kustomize/api/filters/replacement"
 	"sigs.k8s.io/kustomize/api/resmap"
+	"sigs.k8s.io/kustomize/api/resource"
 	"sigs.k8s.io/kustomize/api/types"
+	kyaml "sigs.k8s.io/kustomize/kyaml/yaml"
 	"sigs.k8s.io/yaml"
 )
 
@@ -71,7 +73,16 @@ func (p *plugin) Config(
 }
 
 func (p *plugin) Transform(m resmap.ResMap) (err error) {
+	resources := make(map[*kyaml.RNode]*resource.Resource, m.Size())
+	for _, r := range m.Resources() {
+		resources[&r.RNode] = r
+	}
 	return m.ApplyFilter(replacement.Filter{
 		Replacements: p.replacements,
+		OnIdentityCopy: func(target *kyaml.RNode, c resource.IdentityCopy) {
+			if r, ok := resources[target]; ok {
+				r.AddIdentityCopy(c)
+			}
+		},
 	})
 }

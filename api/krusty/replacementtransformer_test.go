@@ -4,9 +4,13 @@
 package krusty_test
 
 import (
+	"regexp"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	kusttest_test "sigs.k8s.io/kustomize/api/testutils/kusttest"
+	"sigs.k8s.io/kustomize/kyaml/yaml"
 )
 
 // end to end tests to demonstrate functionality of ReplacementTransformer
@@ -407,8 +411,6 @@ spec:
 `)
 }
 
-// TODO: Address namePrefix in overlay not applying to replacement targets
-// The property `data.blue-name` should end up being `overlay-blue` instead of `blue`
 // https://github.com/kubernetes-sigs/kustomize/issues/4034
 func TestReplacementTransformerWithNamePrefixOverlay(t *testing.T) {
 	th := kusttest_test.MakeEnhancedHarness(t)
@@ -448,15 +450,13 @@ metadata:
 ---
 apiVersion: v1
 data:
-  blue-name: blue
+  blue-name: overlay-blue
 kind: ConfigMap
 metadata:
   name: overlay-red
 `)
 }
 
-// TODO: Address namespace in overlay not applying to replacement targets
-// The property `data.blue-namespace` should end up being `overlay-namespace` instead of `base-namespace`
 // https://github.com/kubernetes-sigs/kustomize/issues/4034
 func TestReplacementTransformerWithNamespaceOverlay(t *testing.T) {
 	th := kusttest_test.MakeEnhancedHarness(t)
@@ -498,7 +498,7 @@ metadata:
 ---
 apiVersion: v1
 data:
-  blue-namespace: base-namespace
+  blue-namespace: overlay-namespace
 kind: ConfigMap
 metadata:
   name: red
@@ -506,8 +506,6 @@ metadata:
 `)
 }
 
-// TODO: Address configMapGenerator suffix not applying to replacement targets
-// The property `data.blue-name` should end up being `blue-6ct58987ht` instead of `blue`
 // https://github.com/kubernetes-sigs/kustomize/issues/4034
 func TestReplacementTransformerWithConfigMapGenerator(t *testing.T) {
 	th := kusttest_test.MakeEnhancedHarness(t)
@@ -540,7 +538,7 @@ metadata:
 ---
 apiVersion: v1
 data:
-  blue-name: blue
+  blue-name: blue-6ct58987ht
 kind: ConfigMap
 metadata:
   name: red-dc6gc5btkc
@@ -1001,4 +999,161 @@ kind: ConfigMap
 metadata:
   name: pre-app-config-dev-7266b7f2m9
 `)
+}
+
+// https://github.com/kubernetes-sigs/kustomize/issues/4475
+func TestReplacementTransformerFollowsGeneratedName(t *testing.T) {
+	const deployment = `
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app
+spec:
+  template:
+    spec:
+      containers:
+      - name: main
+        env:
+        - name: CONFIG
+          value: placeholder
+        - name: HOST
+          value: name.namespace.svc
+`
+	const base = `
+namespace: base
+resources:
+- deployment.yaml
+configMapGenerator:
+- name: cfg
+  literals: [a=b]
+replacements:
+- source: {kind: ConfigMap, name: cfg, fieldPath: metadata.name}
+  targets:
+  - select: {kind: Deployment}
+    fieldPaths: ["spec.template.spec.containers.[name=main].env.[name=CONFIG].value"]
+  - select: {kind: Deployment}
+    fieldPaths: ["spec.template.spec.containers.[name=main].env.[name=HOST].value"]
+    options: {delimiter: ".", index: 0}
+- source: {kind: ConfigMap, name: cfg, fieldPath: metadata.namespace}
+  targets:
+  - select: {kind: Deployment}
+    fieldPaths: ["spec.template.spec.containers.[name=main].env.[name=HOST].value"]
+    options: {delimiter: ".", index: 1}
+`
+	type want struct{ config, host string }
+	tests := map[string]struct {
+		overlays map[string]string
+		want     map[string]want // by namespace/name of the Deployment
+	}{
+		"no overlay": {
+			overlays: map[string]string{".": "resources: [base]"},
+			want: map[string]want{
+				"base/app": {"cfg-HASH", "cfg-HASH.base.svc"},
+			},
+		},
+		"prefix and namespace": {
+			overlays: map[string]string{".": "resources: [base]\nnamePrefix: dev-\nnamespace: dev"},
+			want: map[string]want{
+				"dev/dev-app": {"dev-cfg-HASH", "dev-cfg-HASH.dev.svc"},
+			},
+		},
+		"merged generator": {
+			overlays: map[string]string{".": `
+resources: [base]
+namespace: base
+configMapGenerator:
+- name: cfg
+  behavior: merge
+  literals: [c=d]
+`},
+			want: map[string]want{
+				"base/app": {"cfg-HASH", "cfg-HASH.base.svc"},
+			},
+		},
+		"overlay patch wins": {
+			overlays: map[string]string{".": `
+resources: [base]
+patches:
+- target: {kind: Deployment}
+  patch: |-
+    - {op: replace, path: /spec/template/spec/containers/0/env/0/value, value: mine}
+`},
+			want: map[string]want{
+				"base/app": {"mine", "cfg-HASH.base.svc"},
+			},
+		},
+		"container moved by patch": {
+			overlays: map[string]string{".": `
+resources: [base]
+patches:
+- target: {kind: Deployment}
+  patch: |-
+    - {op: add, path: /spec/template/spec/containers/0, value: {name: sidecar}}
+`},
+			want: map[string]want{
+				"base/app": {"cfg-HASH", "cfg-HASH.base.svc"},
+			},
+		},
+		"variants by prefix": {
+			overlays: map[string]string{
+				"a": "resources: [../base]\nnamePrefix: a-",
+				"b": "resources: [../base]\nnamePrefix: b-",
+				".": "resources: [a, b]",
+			},
+			want: map[string]want{
+				"base/a-app": {"a-cfg-HASH", "a-cfg-HASH.base.svc"},
+				"base/b-app": {"b-cfg-HASH", "b-cfg-HASH.base.svc"},
+			},
+		},
+		"variants by namespace": {
+			overlays: map[string]string{
+				"a": "resources: [../base]\nnamespace: a",
+				"b": "resources: [../base]\nnamespace: b",
+				".": "resources: [a, b]",
+			},
+			want: map[string]want{
+				"a/app": {"cfg-HASH", "cfg-HASH.a.svc"},
+				"b/app": {"cfg-HASH", "cfg-HASH.b.svc"},
+			},
+		},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			th := kusttest_test.MakeHarness(t)
+			th.WriteK("base", base)
+			th.WriteF("base/deployment.yaml", deployment)
+			for dir, k := range tc.overlays {
+				th.WriteK(dir, k)
+			}
+			m := th.Run(".", th.MakeDefaultOptions())
+
+			got := map[string]want{}
+			names := map[string]bool{}
+			hash := regexp.MustCompile(`cfg-[a-z0-9]{10}`)
+			for _, r := range m.Resources() {
+				if r.GetKind() == "ConfigMap" {
+					names[r.GetName()] = true
+				}
+			}
+			for _, r := range m.Resources() {
+				if r.GetKind() != "Deployment" {
+					continue
+				}
+				value := func(env string) string {
+					v, err := r.Pipe(yaml.Lookup("spec", "template", "spec",
+						"containers", "[name=main]", "env", "[name="+env+"]", "value"))
+					require.NoError(t, err)
+					return yaml.GetValue(v)
+				}
+				if c := value("CONFIG"); c != "mine" {
+					require.True(t, names[c], "%s is not the name of a ConfigMap", c)
+				}
+				got[r.GetNamespace()+"/"+r.GetName()] = want{
+					hash.ReplaceAllString(value("CONFIG"), "cfg-HASH"),
+					hash.ReplaceAllString(value("HOST"), "cfg-HASH"),
+				}
+			}
+			require.Equal(t, tc.want, got)
+		})
+	}
 }

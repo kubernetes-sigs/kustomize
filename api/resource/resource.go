@@ -25,6 +25,10 @@ import (
 type Resource struct {
 	kyaml.RNode
 	refVarNames []string
+
+	// identityCopies are the fields that replacements filled with another
+	// resource's name or namespace.
+	identityCopies []IdentityCopy
 }
 
 var BuildAnnotations = []string{
@@ -190,6 +194,7 @@ func (r *Resource) CopyMergeMetaDataFieldsFrom(other *Resource) error {
 
 func (r *Resource) copyKustomizeSpecificFields(other *Resource) {
 	r.refVarNames = copyStringSlice(other.refVarNames)
+	r.copyIdentityCopies(other)
 }
 
 func (r *Resource) MergeDataMapFrom(o *Resource) {

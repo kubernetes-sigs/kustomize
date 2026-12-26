@@ -153,6 +153,12 @@ func (kt *KustTarget) makeCustomizedResMap() (resmap.ResMap, error) {
 		return nil, err
 	}
 
+	// Likewise for names and namespaces copied by replacements.
+	err = ra.RefreshIdentityCopies()
+	if err != nil {
+		return nil, errors.WrapPrefixf(err, "following replaced names")
+	}
+
 	// With all the back references fixed, it's OK to resolve Vars.
 	err = ra.ResolveVars()
 	if err != nil {
