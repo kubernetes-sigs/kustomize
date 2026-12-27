@@ -419,3 +419,85 @@ func TestSetLabelSelectorToggleOrderAndFix(t *testing.T) {
 		}, m.Labels)
 	})
 }
+
+func TestSetLabelRejectsMovingProtectedLabelEntry(t *testing.T) {
+	tests := []struct {
+		name     string
+		kustYAML string
+		args     []string
+	}{
+		{
+			name: "rejects moving key from labels entry with custom fields",
+			kustYAML: `apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+labels:
+- pairs:
+    app: foo
+  fields:
+  - path: spec/markers
+    kind: Widget
+    create: true
+`,
+			args: []string{"app:bar"},
+		},
+		{
+			name: "rejects moving key from labels entry with includeTemplates",
+			kustYAML: `apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+labels:
+- pairs:
+    app: foo
+  includeTemplates: true
+`,
+			args: []string{"app:bar"},
+		},
+		{
+			name: "rejects moving key from labels entry with includeVolumeClaimTemplates",
+			kustYAML: `apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+labels:
+- pairs:
+    app: foo
+  includeVolumeClaimTemplates: true
+`,
+			args: []string{"app:bar"},
+		},
+		{
+			name: "rejects before mutating earlier labels entry or commonLabels",
+			kustYAML: `apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+commonLabels:
+  tier: backend
+labels:
+- pairs:
+    owner: platform
+- pairs:
+    app: foo
+  fields:
+  - path: spec/markers
+    kind: Widget
+    create: true
+`,
+			args: []string{"owner:infra", "app:bar"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fSys := filesys.MakeFsInMemory()
+			testutils_test.WriteTestKustomizationWith(fSys, []byte(tt.kustYAML))
+			before, err := testutils_test.ReadTestKustomization(fSys)
+			require.NoError(t, err)
+
+			v := valtest_test.MakeHappyMapValidator(t)
+			cmd := newCmdSetLabel(fSys, v.Validator)
+			err = cmd.RunE(cmd, tt.args)
+			v.VerifyCall()
+			require.Error(t, err)
+
+			after, readErr := testutils_test.ReadTestKustomization(fSys)
+			require.NoError(t, readErr)
+			assert.Equal(t, string(before), string(after))
+		})
+	}
+}

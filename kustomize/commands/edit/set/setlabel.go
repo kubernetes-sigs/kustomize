@@ -5,6 +5,7 @@ package set
 
 import (
 	"fmt"
+	"sort"
 
 	"github.com/spf13/cobra"
 	"sigs.k8s.io/kustomize/api/konfig"
@@ -88,16 +89,33 @@ func (o *setLabelOptions) setLabels(m *types.Kustomization) error {
 	if o.labelsWithoutSelector {
 		return o.writeToLabels(m)
 	}
-	o.removeKeysFromLabels(m)
+	if err := o.removeKeysFromLabels(m); err != nil {
+		return err
+	}
 	if m.CommonLabels == nil {
 		m.CommonLabels = make(map[string]string)
 	}
 	return o.writeToMap(m.CommonLabels)
 }
 
-func (o *setLabelOptions) removeKeysFromLabels(m *types.Kustomization) {
+func (o *setLabelOptions) removeKeysFromLabels(m *types.Kustomization) error {
 	if len(m.Labels) == 0 {
-		return
+		return nil
+	}
+	keys := make([]string, 0, len(o.metadata))
+	for k := range o.metadata {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, ml := range m.Labels {
+		if len(ml.FieldSpecs) == 0 && !ml.IncludeTemplates && !ml.IncludeVolumeClaimTemplates {
+			continue
+		}
+		for _, k := range keys {
+			if _, ok := ml.Pairs[k]; ok {
+				return fmt.Errorf("cannot move label %q from labels entry with custom fields, includeTemplates, or includeVolumeClaimTemplates to commonLabels", k)
+			}
+		}
 	}
 	filtered := m.Labels[:0]
 	for _, ml := range m.Labels {
@@ -115,9 +133,10 @@ func (o *setLabelOptions) removeKeysFromLabels(m *types.Kustomization) {
 	}
 	if len(filtered) == 0 {
 		m.Labels = nil
-		return
+		return nil
 	}
 	m.Labels = filtered
+	return nil
 }
 
 func (o *setLabelOptions) writeToMap(m map[string]string) error {
