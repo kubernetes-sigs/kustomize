@@ -2119,6 +2119,39 @@ func TestGetFieldValueReturnsString(t *testing.T) {
 	}
 }
 
+func TestGetFieldValueReturnsYAMLIntegers(t *testing.T) {
+	const input = `
+spec:
+  hexadecimal: 0x2a
+  legacyOctal: 052
+  explicitOctal: 0o52
+  binary: 0b101010
+  separated: 1_000
+`
+	rn, err := Parse(input)
+	if err != nil {
+		t.Fatalf("unexpected yaml parse error: %v", err)
+	}
+
+	tests := map[string]int{
+		"spec.hexadecimal":   42,
+		"spec.legacyOctal":   42,
+		"spec.explicitOctal": 42,
+		"spec.binary":        42,
+		"spec.separated":     1000,
+	}
+	for path, expected := range tests {
+		actual, err := rn.GetFieldValue(path)
+		if err != nil {
+			t.Errorf("GetFieldValue(%q) returned an error: %v", path, err)
+			continue
+		}
+		if actual != expected {
+			t.Errorf("GetFieldValue(%q) = %#v, want %d", path, actual, expected)
+		}
+	}
+}
+
 func TestGetFieldValueResolvesAlias(t *testing.T) {
 	yamlWithAlias := `
 foo: &a theValue
