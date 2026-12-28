@@ -225,11 +225,20 @@ func (p *PathMatcher) doSeq(rn *RNode) (*RNode, error) {
 	}
 
 	primitiveElement := len(p.field) == 0
-	if primitiveElement {
-		err = rn.VisitElements(p.visitPrimitiveElem)
-	} else {
-		err = rn.VisitElements(p.visitElem)
-	}
+	var re *regexp.Regexp
+	err = rn.VisitElements(func(elem *RNode) error {
+		// Compile on the first element so empty sequences still skip validation.
+		if re == nil {
+			re, err = regexp.Compile(p.matchRegex)
+			if err != nil {
+				return fmt.Errorf("%w", err)
+			}
+		}
+		if primitiveElement {
+			return p.visitPrimitiveElem(elem, re)
+		}
+		return p.visitElem(elem, re)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -259,12 +268,7 @@ func (p *PathMatcher) doSeq(rn *RNode) (*RNode, error) {
 	return p.doSeq(rn)
 }
 
-func (p *PathMatcher) visitPrimitiveElem(elem *RNode) error {
-	r, err := regexp.Compile(p.matchRegex)
-	if err != nil {
-		return fmt.Errorf("%w", err)
-	}
-
+func (p *PathMatcher) visitPrimitiveElem(elem *RNode, r *regexp.Regexp) error {
 	str, err := elem.String()
 	if err != nil {
 		return fmt.Errorf("%w", err)
@@ -278,12 +282,7 @@ func (p *PathMatcher) visitPrimitiveElem(elem *RNode) error {
 	return nil
 }
 
-func (p *PathMatcher) visitElem(elem *RNode) error {
-	r, err := regexp.Compile(p.matchRegex)
-	if err != nil {
-		return fmt.Errorf("%w", err)
-	}
-
+func (p *PathMatcher) visitElem(elem *RNode, r *regexp.Regexp) error {
 	// check if this elements field matches the regex
 	val := elem.Field(p.field)
 	if val == nil || val.Value == nil {
