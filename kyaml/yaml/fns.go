@@ -733,12 +733,18 @@ func (s FieldSetter) Filter(rn *RNode) (*RNode, error) {
 	if s.Value == nil || (s.Value.IsTaggedNull() && !s.Value.ShouldKeep) {
 		return rn.Pipe(Clear(s.Name))
 	}
+	if s.Value.IsNil() {
+        return nil, errors.Errorf("cannot set field %q: missing YAML value", s.Name)
+    }
 
 	field, err := rn.Pipe(FieldMatcher{Name: s.Name})
 	if err != nil {
 		return nil, err
 	}
 	if field != nil {
+		if field.IsNil() {
+            return nil, errors.Errorf("cannot set field %q: missing YAML node", s.Name)
+        }
 		// only apply the style if there is not an existing style
 		// or we want to override it
 		if !s.OverrideStyle || field.YNode().Style == 0 {
