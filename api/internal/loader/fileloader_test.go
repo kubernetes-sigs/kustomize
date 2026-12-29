@@ -32,9 +32,8 @@ func TestIsRemoteFile(t *testing.T) {
 			true,
 		},
 		"malformed https": {
-			// TODO(annasong): Maybe we want to fix this. Needs more research.
 			"https:/raw.githubusercontent.com/kubernetes-sigs/kustomize/master/examples/helloWorld/configMap.yaml",
-			true,
+			false,
 		},
 		"https dir": {
 			"https://github.com/kubernetes-sigs/kustomize//examples/helloWorld/",
@@ -59,6 +58,17 @@ func TestIsRemoteFile(t *testing.T) {
 			require.Equal(t, test.valid, IsRemoteFile(test.url))
 		})
 	}
+}
+
+func TestLoaderLoadMalformedRemoteURLAsLocalFile(t *testing.T) {
+	fSys := filesys.MakeFsInMemory()
+	const localPath = "https:/local/data.yaml"
+	require.NoError(t, fSys.WriteFile(localPath, []byte("local file content")))
+
+	loader := NewLoaderOrDie(RestrictionRootOnly, fSys, filesys.Separator)
+	content, err := loader.Load(localPath)
+	require.NoError(t, err)
+	require.Equal(t, "local file content", string(content))
 }
 
 type testData struct {
