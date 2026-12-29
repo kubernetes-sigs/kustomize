@@ -216,7 +216,7 @@ func parse(arg string) (types.Image, error) {
 	}
 
 	name, tag, digest := util.SplitImageName(value)
-	if name == arg {
+	if name == arg || (key == "" && name == "") {
 		return types.Image{}, errImageInvalidArgs
 	}
 
@@ -240,7 +240,7 @@ func imageArgParse(arg string) (key string, value string, err error) {
 	const keyAndValueArgsCount = 2
 
 	s := strings.SplitN(arg, separator, maxArgsSeparatorCount)
-	if len(s) == keyAndValueArgsCount {
+	if len(s) == keyAndValueArgsCount && s[0] != "" {
 		// If separator is found it returns the key and value
 		return s[0], s[1], nil
 	} else if len(s) == 1 {
