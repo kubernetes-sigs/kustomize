@@ -468,3 +468,27 @@ func TestSetImage(t *testing.T) {
 		})
 	}
 }
+
+func TestSetImageMissingSource(t *testing.T) {
+	for _, arg := range []string{"=app:v2", ":v2", "@sha256:abc"} {
+		t.Run(arg, func(t *testing.T) {
+			fSys := filesys.MakeFsInMemory()
+			testutils_test.WriteTestKustomizationWith(fSys, []byte("images:\n- name: app\n  newTag: v1\n"))
+			before, err := testutils_test.ReadTestKustomization(fSys)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := newCmdSetImage(fSys)
+			if err := cmd.RunE(cmd, []string{arg}); err != errImageInvalidArgs {
+				t.Errorf("expected invalid image argument, got %v", err)
+			}
+			after, err := testutils_test.ReadTestKustomization(fSys)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(after) != string(before) {
+				t.Errorf("invalid argument changed the kustomization:\n%s", after)
+			}
+		})
+	}
+}
