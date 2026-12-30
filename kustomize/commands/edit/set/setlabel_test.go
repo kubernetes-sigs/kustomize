@@ -6,6 +6,8 @@ package set
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	valtest_test "sigs.k8s.io/kustomize/api/testutils/valtest"
 	"sigs.k8s.io/kustomize/api/types"
 	"sigs.k8s.io/kustomize/kustomize/v5/commands/internal/kustfile"
@@ -150,5 +152,108 @@ func TestSetLabelExisting(t *testing.T) {
 	v.VerifyCall()
 	if err != nil {
 		t.Errorf("unexpected error: %v", err.Error())
+	}
+}
+
+func TestSetLabelIncludeTemplatesWithoutRequiredFlag(t *testing.T) {
+	fSys := filesys.MakeFsInMemory()
+	v := valtest_test.MakeHappyMapValidator(t)
+	cmd := newCmdSetLabel(fSys, v.Validator)
+	args := []string{"new:label"}
+	_ = cmd.Flag("include-templates").Value.Set("true")
+	err := cmd.RunE(cmd, args)
+	v.VerifyNoCall()
+	require.Error(t, err)
+	assert.Equal(t, "--without-selector flag must be specified for --include-templates to work", err.Error())
+}
+
+func TestSetLabelWithoutSelector(t *testing.T) {
+	tests := []struct {
+		name       string
+		baseLabels []types.Label   // original labels
+		options    setLabelOptions // set labels
+		expected   []types.Label   // expected labels
+	}{
+		{
+			name:       "set on empty labels",
+			baseLabels: []types.Label{},
+			options: setLabelOptions{
+				labelsWithoutSelector: true,
+				metadata:              map[string]string{"version": "1"},
+			},
+			expected: []types.Label{
+				{
+					Pairs: map[string]string{"version": "1"},
+				},
+			},
+		},
+		{
+			name: "overwrite existing label",
+			baseLabels: []types.Label{
+				{
+					Pairs: map[string]string{"version": "1"},
+				},
+			},
+			options: setLabelOptions{
+				labelsWithoutSelector: true,
+				metadata:              map[string]string{"version": "2"},
+			},
+			expected: []types.Label{
+				{
+					Pairs: map[string]string{"version": "2"},
+				},
+			},
+		},
+		{
+			name: "overwrite and add label",
+			baseLabels: []types.Label{
+				{
+					Pairs: map[string]string{"key1": "old-value1"},
+				},
+			},
+			options: setLabelOptions{
+				labelsWithoutSelector: true,
+				metadata:              map[string]string{"key1": "new-value1", "key2": "value2"},
+			},
+			expected: []types.Label{
+				{
+					Pairs: map[string]string{"key1": "new-value1", "key2": "value2"},
+				},
+			},
+		},
+		{
+			name: "overwrite label with same settings",
+			baseLabels: []types.Label{
+				{
+					Pairs: map[string]string{"key": "old-value"},
+				},
+				{
+					IncludeTemplates: true,
+					Pairs:            map[string]string{"key": "old-value"},
+				},
+			},
+			options: setLabelOptions{
+				labelsWithoutSelector: true,
+				includeTemplates:      true,
+				metadata:              map[string]string{"key": "new-value"},
+			},
+			expected: []types.Label{
+				{
+					Pairs: map[string]string{"key": "old-value"},
+				},
+				{
+					IncludeTemplates: true,
+					Pairs:            map[string]string{"key": "new-value"},
+				},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := makeKustomization(t)
+			m.Labels = tt.baseLabels
+			require.NoError(t, tt.options.setLabels(m))
+			assert.Equal(t, tt.expected, m.Labels)
+		})
 	}
 }
