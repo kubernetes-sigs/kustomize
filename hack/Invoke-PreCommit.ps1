@@ -1,4 +1,9 @@
 <#
+ Copyright 2027 The Kubernetes Authors.
+ SPDX-License-Identifier: Apache-2.0
+#>
+
+<#
 
 Please reference this document:
   /docs/howtowindows.md
