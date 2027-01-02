@@ -128,6 +128,9 @@ func (kvl *loader) keyValuesFromLines(content []byte) ([]types.Pair, error) {
 
 		kvs = append(kvs, kv)
 	}
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
 	return kvs, nil
 }
 
